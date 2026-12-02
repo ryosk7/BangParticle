@@ -110,6 +110,73 @@ def pairs_cell_list(positions: Sequence[Vec3], cutoff: float) -> list[Pair]:
     return found
 
 
+_UINT32 = 0xFFFFFFFF
+_HASH_PRIMES = (73856093, 19349663, 83492791)
+
+
+def _cell_hash(cell: tuple[int, int, int], mask: int) -> int:
+    """32-bit spatial hash as used by GPU kernels (Teschner et al. 2003 primes)."""
+    h = (
+        ((cell[0] & _UINT32) * _HASH_PRIMES[0])
+        ^ ((cell[1] & _UINT32) * _HASH_PRIMES[1])
+        ^ ((cell[2] & _UINT32) * _HASH_PRIMES[2])
+    )
+    return (h & _UINT32) & mask
+
+
+def hash_table_size(n: int) -> int:
+    """Power-of-two bucket count >= 2n (load factor <= 0.5); fixed so memory is bounded."""
+    size = 1
+    while size < 2 * max(n, 1):
+        size *= 2
+    return size
+
+
+def pairs_spatial_hash(positions: Sequence[Vec3], cutoff: float) -> list[Pair]:
+    """GPU-structured candidate: hashed cells, counting sort, flat start/end arrays.
+
+    Uses only fixed-size flat arrays (no dynamic maps) so it maps 1:1 to a kernel sequence:
+    hash -> histogram -> exclusive scan -> scatter -> per-particle 27-cell gather. Bucket
+    collisions are resolved by comparing exact cell coordinates, so each pair is found once
+    and the result equals ``pairs_brute`` exactly.
+    """
+    _check_domain(positions, cutoff)
+    n = len(positions)
+    c2 = cutoff * cutoff
+    width = cutoff * (1 + CELL_MARGIN)
+    size = hash_table_size(n)
+    mask = size - 1
+    cells = [
+        (math.floor(p[0] / width), math.floor(p[1] / width), math.floor(p[2] / width))
+        for p in positions
+    ]
+    keys = [_cell_hash(cell, mask) for cell in cells]
+    start = [0] * (size + 1)
+    for key in keys:
+        start[key + 1] += 1
+    for b in range(size):
+        start[b + 1] += start[b]
+    cursor = start[:size]
+    order = [0] * n
+    for index, key in enumerate(keys):
+        order[cursor[key]] = index
+        cursor[key] += 1
+    found: list[Pair] = []
+    offsets = [(a, b, c) for a in (-1, 0, 1) for b in (-1, 0, 1) for c in (-1, 0, 1)]
+    for i in range(n):
+        ci = cells[i]
+        pi = positions[i]
+        for ox, oy, oz in offsets:
+            neighbour = (ci[0] + ox, ci[1] + oy, ci[2] + oz)
+            bucket = _cell_hash(neighbour, mask)
+            for slot in range(start[bucket], start[bucket + 1]):
+                j = order[slot]
+                if i < j and cells[j] == neighbour and _dist2(pi, positions[j]) < c2:
+                    found.append((i, j))
+    found.sort()
+    return found
+
+
 def forces(
     positions: Sequence[Vec3], model: SoftSphere, find_pairs: PairFinder = pairs_cell_list
 ) -> tuple[list[Vec3], float]:

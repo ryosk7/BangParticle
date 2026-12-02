@@ -17,6 +17,7 @@ from bangparticle.particles import (
     momentum,
     pairs_brute,
     pairs_cell_list,
+    pairs_spatial_hash,
     step,
 )
 
@@ -42,7 +43,9 @@ def test_cell_list_equals_brute_on_random_configurations(seed: int) -> None:
     side = cutoff * rng.choice([0.5, 3.0, 8.0])
     origin = rng.choice([0.0, -side / 2, -1e5 * cutoff])
     positions = _uniform(rng, n, side, origin)
-    assert pairs_cell_list(positions, cutoff) == pairs_brute(positions, cutoff)
+    expected = pairs_brute(positions, cutoff)
+    assert pairs_cell_list(positions, cutoff) == expected
+    assert pairs_spatial_hash(positions, cutoff) == expected
 
 
 def test_cell_list_equals_brute_on_cell_boundaries_and_exact_cutoff() -> None:
@@ -54,7 +57,9 @@ def test_cell_list_equals_brute_on_cell_boundaries_and_exact_cutoff() -> None:
     rng = random.Random(7)
     positions = [(rng.choice(values), rng.choice(values), rng.choice(values)) for _ in range(400)]
     positions = list(dict.fromkeys(positions))
-    assert pairs_cell_list(positions, CUTOFF) == pairs_brute(positions, CUTOFF)
+    expected = pairs_brute(positions, CUTOFF)
+    assert pairs_cell_list(positions, CUTOFF) == expected
+    assert pairs_spatial_hash(positions, CUTOFF) == expected
     assert pairs_brute([(0.0, 0.0, 0.0), (1.0, 0.0, 0.0)], CUTOFF) == []
     below = math.nextafter(1.0, 0.0)
     assert pairs_cell_list([(0.0, 0.0, 0.0), (below, 0.0, 0.0)], CUTOFF) == [(0, 1)]
@@ -67,7 +72,9 @@ def test_cell_list_equals_brute_near_extent_limit() -> None:
         (edge - rng.uniform(0, 3), -edge + rng.uniform(0, 3), rng.uniform(-1, 1))
         for _ in range(200)
     ]
-    assert pairs_cell_list(positions, CUTOFF) == pairs_brute(positions, CUTOFF)
+    expected = pairs_brute(positions, CUTOFF)
+    assert pairs_cell_list(positions, CUTOFF) == expected
+    assert pairs_spatial_hash(positions, CUTOFF) == expected
 
 
 @pytest.mark.parametrize(
@@ -79,7 +86,7 @@ def test_cell_list_equals_brute_near_extent_limit() -> None:
     ],
 )
 def test_out_of_domain_positions_are_rejected(bad: Vec3) -> None:
-    for finder in (pairs_brute, pairs_cell_list):
+    for finder in (pairs_brute, pairs_cell_list, pairs_spatial_hash):
         with pytest.raises(ValueError):
             finder([(0.0, 0.0, 0.0), bad], CUTOFF)
 
@@ -171,3 +178,26 @@ def test_two_body_collision_matches_analytic_harmonic_solution() -> None:
         errors.append(abs(relative - 1.0))
     # Velocity error must shrink as dt halves (convergence, not a single lucky dt).
     assert errors[0] > errors[1] > errors[2]
+
+
+def test_spatial_hash_resolves_bucket_collisions_exactly() -> None:
+    # Many distinct far-apart cells in few buckets: tiny n forces a 2-bucket table.
+    rng = random.Random(9)
+    for _ in range(50):
+        positions = [
+            (rng.randint(-50, 50) * 1.0, rng.randint(-50, 50) * 1.0, rng.uniform(0, 0.9))
+            for _ in range(rng.randint(0, 6))
+        ] + [(0.1, 0.1, 0.1), (0.6, 0.1, 0.1)]
+        assert pairs_spatial_hash(positions, CUTOFF) == pairs_brute(positions, CUTOFF)
+
+
+def test_step_with_spatial_hash_is_bitwise_identical_to_reference() -> None:
+    rng = random.Random(13)
+    model = SoftSphere(cutoff=1.0, stiffness=50.0, mass=1.0)
+    positions = _uniform(rng, 120, 4.0)
+    velocities = [(rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1)) for _ in positions]
+    ref = cand = State(tuple(positions), tuple(velocities))
+    for _ in range(20):
+        ref = step(ref, model, 1e-3, pairs_brute)
+        cand = step(cand, model, 1e-3, pairs_spatial_hash)
+    assert cand == ref
