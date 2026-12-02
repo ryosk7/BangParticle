@@ -2,18 +2,15 @@
 
 Generate reality, not pixels.
 
-Research target: autonomous persistent worlds and real-time or faster photorealistic filming on one Olares One. No engine is mandatory. See [AGENTS.md](AGENTS.md).
+Research target: autonomous persistent worlds and real-time or faster photorealistic filming on one Olares One. See [agent contract](AGENTS.md) and [GitHub Issues](https://github.com/ryosk7/BangParticle/issues) for the live roadmap and acceptance criteria.
 
-## Engineering foundation
+## Development
 
-Python 3.12 is the initial control-plane language, not a commitment for GPU kernels.
-Install uv, then run:
+Install uv and use Python 3.12.
 
 ```sh
 uv sync --locked
 uv run --locked python -m tools.verify
 ```
 
-The verifier runs independent read-only checks concurrently with bounded parallelism, fails closed on missing tools, timeout or nonzero exit, and writes JSON timing evidence to .verification/results.json. Use --jobs 1 to measure sequential execution. All checks run for every change at this stage. No result caching or path-based skipping until dependency closure is proven.
-
-See [foundation design](docs/ENGINEERING_FOUNDATION.md) for trust boundaries and remaining setup. This is an initial foundation, not a demonstrated physics or rendering system.
+Use `--jobs 1` for sequential verification. Diagnostic timing evidence: `.verification/results.json`. All checks run for every change until safe incremental verification is established. This is a bootstrap, not a demonstrated reality engine.
