@@ -95,6 +95,7 @@ def test_edit_of_protected_path_is_blocked(repo: Path) -> None:
         "git -C /some/dir push origin main",
         "gh api -X PUT repos/o/r/pulls/3/merge",
         "gh pr merge 3",
+        "gh api -X PUT repos/o/r/pulls/3/merge -f sha=x",
     ],
 )
 def test_bypasses_are_blocked(repo: Path, command: str) -> None:

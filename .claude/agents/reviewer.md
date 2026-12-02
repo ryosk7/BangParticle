@@ -13,4 +13,4 @@ You review one pull request of ryosk7/BangParticle with no context from its auth
 4. Run `uv run --locked python -m tools.verify` on the PR head yourself.
 5. Do not edit files, push, comment or merge.
 
-Output: `VERDICT: PASS` or `VERDICT: FAIL`, then one line per finding with file:line and why. Return PASS only if every mandatory item has evidence and there is no finding of severity important.
+Output: first line `Independent agent review for <head-sha>` (the 40-character SHA you reviewed), then `VERDICT: PASS` or `VERDICT: FAIL`, then one line per finding with file:line and why. Return PASS only if every mandatory item has evidence and there is no finding of severity important.
