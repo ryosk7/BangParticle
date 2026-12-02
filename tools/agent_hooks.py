@@ -4,7 +4,9 @@ Wired in .claude/settings.json. Each subcommand reads the hook JSON on stdin and
 (allow) or 2 (block; stderr is shown to the agent). These are local guard rails for the
 agent; CI and repository rules remain the authoritative enforcement.
 
-  pre-edit   Block Edit/Write/NotebookEdit to protected paths (.github/CODEOWNERS).
+  pre-edit   Block Edit/Write/NotebookEdit to protected paths (.github/CODEOWNERS), except
+             new test files: tests/test_*.py absent from origin/main may be added (owner
+             decision 2026-12-02); existing tests are never modified or deleted.
   pre-bash   Block git commit/push that includes protected paths, check bypasses
              (--no-verify), force pushes, direct pushes to main, and PR merges via API.
   post-edit  Format an edited Python file with ruff and report remaining lint errors at once,
@@ -83,17 +85,47 @@ def _git(*args: str, root: Path = ROOT) -> list[str] | None:
     return [line for line in done.stdout.splitlines() if line]
 
 
+_NEW_TEST = re.compile(r"^tests/test_[A-Za-z0-9_]+\.py$")
+
+
+def _on_default_branch(rel: str, root: Path) -> bool | None:
+    """True if the path exists on origin/main; None if git cannot tell (treated as True)."""
+    try:
+        done = subprocess.run(
+            ("git", "cat-file", "-e", f"origin/{DEFAULT_BRANCH}:{rel}"),
+            cwd=root,
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if done.returncode == 0:
+        return True
+    verify = _git("rev-parse", "--verify", "--quiet", f"origin/{DEFAULT_BRANCH}", root=root)
+    return None if verify is None else False
+
+
+def blocked(rel: str, patterns: Sequence[str], root: Path = ROOT) -> bool:
+    """Protected, unless it is a new test file that does not exist on origin/main."""
+    if not is_protected(rel, patterns):
+        return False
+    if _NEW_TEST.match(rel):
+        return _on_default_branch(rel, root) is not False
+    return True
+
+
 def check_edit(payload: dict[str, Any], root: Path = ROOT) -> str | None:
     tool_input: dict[str, Any] = payload.get("tool_input") or {}
     target = tool_input.get("file_path") or tool_input.get("notebook_path")
     if not isinstance(target, str):
         return None
     rel = _relative(target, root)
-    if rel is not None and is_protected(rel, protected_patterns(root)):
+    if rel is not None and blocked(rel, protected_patterns(root), root):
         return (
             f"BLOCKED: {rel} is a protected path ({CODEOWNERS}). Agents never change "
-            "acceptance policy, tests, CI or tooling. Open or update a `needs-human` issue "
-            "with the proposal instead (AGENTS.md, Autonomous operation)."
+            "acceptance policy, existing tests, CI or tooling (new tests/test_*.py files are "
+            "allowed). Open or update a `needs-human` issue instead (AGENTS.md)."
         )
     return None
 
@@ -153,17 +185,19 @@ def check_bash(payload: dict[str, Any], root: Path = ROOT) -> str | None:
             targets = [a.split(":")[-1] for a in args if not a.startswith("-")][1:]
             if any(t in (DEFAULT_BRANCH, f"refs/heads/{DEFAULT_BRANCH}") for t in targets):
                 return f"BLOCKED: direct push to {DEFAULT_BRANCH}; use a pull request."
-            changed = _git("diff", "--name-only", f"origin/{DEFAULT_BRANCH}...HEAD", root=root)
+            changed = _git(
+                "diff", "--name-only", "--no-renames", f"origin/{DEFAULT_BRANCH}...HEAD", root=root
+            )
         elif sub == "commit":
-            staged = _git("diff", "--name-only", "--cached", root=root) or []
+            staged = _git("diff", "--name-only", "--no-renames", "--cached", root=root) or []
             changed = staged
             if "-a" in rest or "--all" in rest:
-                changed = staged + (_git("diff", "--name-only", root=root) or [])
+                changed = staged + (_git("diff", "--name-only", "--no-renames", root=root) or [])
         else:
             continue
         if changed is None:
             return f"BLOCKED: cannot determine changed files for git {sub}; refusing."
-        hits = sorted({p for p in changed if is_protected(p, patterns)})
+        hits = sorted({p for p in changed if blocked(p, patterns, root)})
         if hits:
             return (
                 f"BLOCKED: git {sub} includes protected paths: {', '.join(hits)}. "

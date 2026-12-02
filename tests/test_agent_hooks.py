@@ -23,6 +23,8 @@ def _git(repo: Path, *args: str) -> None:
 def repo(tmp_path: Path) -> Path:
     (tmp_path / ".github").mkdir()
     (tmp_path / ".github" / "CODEOWNERS").write_text("# owners\n/tests/ @o\n/AGENTS.md @o\n")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_existing.py").write_text("def test_x() -> None: ...\n")
     (tmp_path / "pkg").mkdir()
     (tmp_path / "pkg" / "a.py").write_text("x = 1\n")
     _git(tmp_path, "init", "-q", "-b", "main")
@@ -71,6 +73,9 @@ def test_missing_codeowners_fails_closed(tmp_path: Path) -> None:
 
 def test_edit_of_protected_path_is_blocked(repo: Path) -> None:
     assert hooks.check_edit(_edit(str(repo / "tests" / "t.py")), repo)
+    assert hooks.check_edit(_edit(str(repo / "tests" / "conftest.py")), repo)
+    assert hooks.check_edit(_edit(str(repo / "tests" / "test_existing.py")), repo)
+    assert hooks.check_edit(_edit(str(repo / "tests" / "test_new.py")), repo) is None
     assert hooks.check_edit(_edit("AGENTS.md"), repo)
     assert hooks.check_edit(_edit(str(repo / ".github" / "CODEOWNERS")), repo)
     assert hooks.check_edit(_edit(str(repo / "pkg" / "a.py")), repo) is None
@@ -97,7 +102,6 @@ def test_bypasses_are_blocked(repo: Path, command: str) -> None:
 
 
 def test_commit_with_staged_protected_path_is_blocked(repo: Path) -> None:
-    (repo / "tests").mkdir()
     (repo / "tests" / "t.py").write_text("")
     _git(repo, "add", "tests/t.py")
     reason = hooks.check_bash(_bash("cd x && git add -A && git commit -m y"), repo)
@@ -143,6 +147,7 @@ def test_cli_exit_codes(repo: Path) -> None:
         ).returncode
 
     assert run("pre-edit", json.dumps(_edit(str(repo / "tests" / "x.py")))) == 2
+    assert run("pre-edit", json.dumps(_edit(str(repo / "tests" / "test_new.py")))) == 0
     assert run("pre-edit", json.dumps(_edit(str(repo / "pkg" / "a.py")))) == 0
     assert run("pre-bash", "not json") == 2
     assert run("unknown", "{}") == 2
@@ -160,3 +165,32 @@ def test_settings_deny_bypasses_and_claude_md_imports_contract() -> None:
 def test_post_edit_ignores_non_python_and_outside_files(repo: Path) -> None:
     assert hooks.check_post_edit(_edit(str(repo / "README.md")), repo) is None
     assert hooks.check_post_edit(_edit("/tmp/elsewhere.py"), repo) is None
+
+
+def test_new_test_files_may_be_committed_and_pushed_but_existing_ones_not(repo: Path) -> None:
+    commit = ("-c", "user.email=a@b", "-c", "user.name=a", "commit", "-qm", "c")
+    _git(repo, "checkout", "-qb", "feature")
+    (repo / "tests" / "test_new.py").write_text("def test_y() -> None: ...\n")
+    _git(repo, "add", "tests/test_new.py")
+    assert hooks.check_bash(_bash("git commit -m add"), repo) is None
+    _git(repo, *commit)
+    (repo / "tests" / "test_new.py").write_text("def test_y() -> None: assert True\n")
+    _git(repo, "add", "tests/test_new.py")
+    assert hooks.check_bash(_bash("git commit -m again"), repo) is None
+    _git(repo, *commit)
+    assert hooks.check_bash(_bash("git push -u origin feature"), repo) is None
+
+    (repo / "tests" / "test_existing.py").write_text("")  # weakening an existing test
+    _git(repo, "add", "tests/test_existing.py")
+    assert hooks.check_bash(_bash("git commit -m weaken"), repo)
+    _git(repo, "reset", "-q")
+    _git(repo, "checkout", "-q", "--", "tests/test_existing.py")
+    _git(repo, "rm", "-q", "tests/test_existing.py")
+    assert hooks.check_bash(_bash("git commit -m delete"), repo)
+    _git(repo, "reset", "-q", "--hard")
+    _git(repo, "mv", "tests/test_existing.py", "tests/test_renamed.py")
+    assert hooks.check_bash(_bash("git commit -m rename"), repo)
+    _git(repo, "reset", "-q", "--hard")
+    (repo / "tests" / "conftest.py").write_text("")
+    _git(repo, "add", "tests/conftest.py")
+    assert hooks.check_bash(_bash("git commit -m conftest"), repo)
