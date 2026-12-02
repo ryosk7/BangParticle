@@ -61,7 +61,7 @@ class Assumptions:
             raise ValueError("skin_fraction must be finite and >= 0")
         if (
             isinstance(self.rebuild_interval, bool)
-            or not isinstance(self.rebuild_interval, int)
+            or not float(self.rebuild_interval).is_integer()
             or self.rebuild_interval < 1
         ):
             raise ValueError("rebuild_interval must be an integer >= 1")
