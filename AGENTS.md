@@ -1,85 +1,171 @@
 # AGENTS.md — BangParticle
 
-## Mission
+## Mission and project constraints
 
 Generate reality, not pixels.
 
-BangParticle is an AI-native system for creating persistent, dynamic, physically interactive virtual worlds and filming them with virtual cameras. Its primary deliverables are high-quality editable 3D worlds and cinematic footage, not games, isolated effects, or directly synthesized video frames.
+BangParticle creates persistent, dynamic, physically interactive virtual worlds and films them with virtual cameras. Reality, not any existing engine, is the quality reference. The objective is autonomous, open-ended world creation in seconds to tens of seconds, world evolution at real-time or faster, and photorealistic filming at real-time or faster on one Olares One (RTX 5090 Laptop GPU, nominal 24 GB VRAM and 96 GB RAM). These are research targets, not demonstrated capabilities. Confirm actual hardware availability and usable budgets.
 
-The long-term ambition is to reproduce the observable behavior of reality with radically efficient computation. Treat universal physical fidelity as a research objective, not an achieved capability or a guaranteed result.
+Preserve world identity, history, causal consequences and camera-independent evolution. Ultimately support humans, animals, vehicles, vegetation, wind, water, fire, smoke, light, sound, collisions, deformation and destruction. Presets and assets are building blocks, not creative limits. Target zero manual production operations. Do not hide offline rendering, preprocessing, remote compute or model loading from end-to-end performance reports.
 
-## Non-negotiable principles
+No engine is mandatory. Compare Unreal Engine, existing GPU libraries and other viable backends against equivalent workloads, quality and hardware constraints. Reuse mature capabilities; do not rebuild low-level infrastructure without evidence. Warp, OptiX, Blender/Cycles, Unreal Engine and other tools are candidates, not predetermined winners. Separate creative LLM reasoning from high-frequency execution. Keep one authoritative owner for each state; avoid redundant copies, unnecessary transfers and speculative abstraction.
 
-- World first: create the world before filming it. The world must evolve independently of any particular camera.
-- Open-ended creation: an LLM must be able to invent novel environments, objects, materials, relationships, behaviors and events. Presets and existing assets are reusable building blocks, not limits on creativity.
-- Living world: people, vehicles, animals, vegetation, wind, water, fire, smoke, light, sound, collisions, deformation and destruction must ultimately coexist and interact causally.
-- Persistence: preserve identity, state, history and consequences across time, camera changes, streaming and fidelity changes.
-- Autonomous production: target zero manual editor or GUI operations during world creation, simulation, filming and export.
-- Quality first, efficiency always: minimize end-to-end computational and production cost subject to explicit visual, physical and temporal quality requirements.
-- Reuse before invention: use mature high-level systems instead of rebuilding renderers, physics solvers, asset pipelines or animation systems without evidence of necessity.
+## 1. Engineering mission
 
-## Architecture policy
+Act as an engineering agent, not merely a code generator. Prioritize correctness, verifiability, reliability, maintainability, extensibility and architectural coherence over implementation speed or volume. Build systems whose quality can be checked mechanically and reproducibly without routine human inspection.
 
-Start with Unreal Engine as the primary world execution, rendering and virtual production backend. Reuse its native capabilities wherever suitable: PCG, Geometry Script, Nanite, Lumen, Chaos, Niagara, Mass, StateTree, animation, MetaHuman, World Partition, Sequencer and Movie Render Pipeline. Verify availability, limitations, compatibility and licensing for the selected engine version.
+Never treat LLM confidence, explanation, consensus or a successful demo as proof of correctness. Distinguish a specification, a mathematical theorem, an implementation test, an empirical measurement and a research hypothesis.
 
-Prefer existing APIs, automation scripts and small plugins over engine modifications. Use Python for orchestration where appropriate and native C++ only where runtime integration or measured performance requires it. Do not assume editor-only Python APIs are available in packaged runtime builds.
+## 2. Trust Pyramid
 
-Keep semantic world intent, simulation state and camera/shot descriptions logically distinct. Do not create a second authoritative copy of the entire world merely to achieve engine independence. Define state ownership, units, coordinate conventions, time synchronization and data exchange at actual integration boundaries.
+Build assurance from the bottom up. Higher layers complement rather than replace lower layers.
 
-Separate the LLM's creative planning, tool use and visual critique from the high-frequency simulation loop. Use lightweight behavioral systems, procedural rules and native solvers for routine execution. Permit novel generated rules and isolated extension code when existing capabilities are insufficient.
+1. **Structural guarantees:** types that exclude invalid states where feasible; explicit contracts, ownership, responsibilities, dependency direction and architectural boundaries.
+2. **Static verification:** compilation, type checking, linting, static analysis and dependency-boundary checks.
+3. **Dynamic verification:** unit, integration and end-to-end tests; runtime behavior, logs, state transitions and regression checks.
+4. **Advanced verification:** property-based and metamorphic testing, invariant checks, model checking, and risk-appropriate formal methods such as Lean or TLA+.
+5. **Human judgment:** requirements, trade-offs, risk acceptance and matters not reliably decidable by automation. Do not require routine manual review as a substitute for enforceable checks; escalate consequential uncertainty when necessary.
 
-Unreal Engine is a starting point, not an immutable architectural constraint. Escalate from configuration to high-level API, plugin, targeted native modification, and only then external solver or engine replacement when evidence warrants it. Do not fork the engine or introduce a second runtime speculatively.
+Select evidence according to the risk and the claim. Tests do not establish universal correctness. Formal proofs establish only the specified propositions under their assumptions.
 
-Do not mandate Lean, Rust, a custom DSL, a custom compiler, an independent ECS, a new renderer or a universal physics solver. Introduce them only to solve a demonstrated problem with a justified cost-benefit analysis.
+## 3. Codebase Gardening
 
-## Simulation and algorithm research
+The repository is a primary source of context and examples for future agents and humans.
 
-Investigate compact procedural representations, spatial and temporal locality, incremental computation, event-driven updates, multirate integration, adaptive fidelity, shared fields, batching, instancing, caching, reduced-order models and validated learned surrogates.
+- Inspect existing patterns critically; never assume legacy code is correct.
+- Do not propagate antipatterns, duplication, obsolete abstractions or unnecessary code.
+- Maintain coherent naming, module structure and responsibilities.
+- Minimize hidden dependencies, mutable shared state and implicit side effects.
+- Prefer readable, explicit, discoverable designs and narrow interfaces.
+- Identify technical debt and its affected scope; fix it when relevant or record it without expanding the task unnecessarily.
+- Avoid unrelated large refactors, speculative extensibility and dependency proliferation.
 
-Never equate a compact description with cheap execution. Account for state reconstruction, memory, synchronization, transfers, preprocessing and rendering costs. Do not discard off-camera causal influences. Fidelity transitions must preserve relevant state, identity, history and physical constraints within declared tolerances.
+Leave the codebase a better input for the next implementation, not merely a working output for the current task.
 
-Use established physical models and trustworthy material data. Couple solvers through explicit state and interaction contracts only as needed; avoid a speculative universal abstraction. Validate applicable conservation laws, numerical stability, error bounds and cross-system interactions. A visually convincing effect is not automatically a physically valid simulation.
+## 4. Enforcement over Documentation
 
-Search for better algorithms continuously, but do not make delivery depend on an undiscovered breakthrough. Keep research candidates isolated from production until validated. Prefer exact improvements where practical; use error-controlled approximations and perceptual optimizations with explicitly stated limits. Reject optimizations that silently reduce required quality.
+Prefer enforceable constraints in this order, choosing the lowest-cost effective mechanism:
 
-## Autonomous cinematography
+1. Types and data structures.
+2. Module boundaries and public interfaces.
+3. Lint rules and static analysis.
+4. Automated tests and runtime assertions.
+5. CI quality gates.
+6. Documentation and comments.
 
-Treat camera placement, lenses, focus, exposure, motion, staging, lighting, shot selection and editing as controllable production decisions. Use rendered previews and structured spatial observations to evaluate and refine the world.
+Use documentation for rationale, assumptions and intent not captured by machines. Encode recurring violations as structural constraints or regression checks where practical. For example, enforce forbidden imports with dependency checks, not comments alone. CI should invoke the same reproducible checks used locally, rather than duplicate their logic.
 
-Support multiple cameras and repeated filming of the same evolving world. Use simulation caches, checkpoints or recorded state where appropriate; do not assume all engine subsystems are deterministic or replayable. Do not silently alter world history between shots.
+## 5. Verification-Driven Development
 
-Use inexpensive previews before expensive final rendering. Select rendering quality according to the output requirements, not a fixed assumption that path tracing is always necessary. Preserve reusable world assets and sequences.
+Before implementation, define expected behavior, acceptance criteria, invariants, failure modes, boundary cases and evidence required for acceptance. Freeze the criteria before evaluating the candidate; changes to criteria must be justified, recorded and reviewed independently of the candidate result.
 
-## Engineering workflow
+After implementation, run applicable compilation, type checks, lint, static analysis, tests, build, integration/runtime checks and regression checks. For UI changes, verify actual rendering and user interactions through available browser automation or CDP. For complex concurrent, distributed or safety-critical state transitions, consider formal specification and model checking.
 
-1. Identify the user objective and define a measurable acceptance criterion.
-2. Inspect existing code, documentation, dependencies and relevant prior art before designing new infrastructure.
-3. Compare the simplest viable alternatives, including doing nothing and reusing native functionality.
-4. Implement the smallest end-to-end vertical slice that tests the important assumption.
-5. Run relevant tests and benchmarks; record failures, limitations and missing evidence.
-6. Perform an adversarial review before major architectural changes. Seek genuinely independent review when available; otherwise label it self-review.
-7. Keep changes focused, reproducible and reversible. Document significant decisions and rejected alternatives.
+Investigate failures, correct root causes and rerun affected checks. Never disable tests, evade typing, weaken lint, swallow errors, alter expected results or relax tolerances simply to pass a gate. Legitimate changes to contracts require explicit justification and regression evidence. Record existing failures separately; never introduce new ones silently. Mark unavailable or unexecuted checks as NOT RUN, not PASS.
 
-Avoid premature abstraction, speculative scalability infrastructure, unnecessary dependencies and unrelated refactoring. Do not invent APIs, citations, test outcomes or performance results. Verify current external claims against primary sources.
+## 6. Foundation before Automation
 
-## Evaluation and acceptance
+Before scaling agents or automation, establish reproducible environments, pinned dependencies, stable builds, explicit architectural boundaries, reliable tests, consistent static checks, automated CI gates, diagnostic observability and safe rollback.
 
-Benchmark against a native Unreal baseline on equivalent hardware, workloads and output quality. Record engine version, hardware, settings, seeds, workload, repeated measurements and test methodology.
+If a foundation is missing, establish the minimum needed for the current change or explicitly report the risk. Do not automate an unreliable workflow or construct a large platform before an end-to-end slice demonstrates its necessity.
 
-Track end-to-end generation time, simulation throughput, CPU/GPU time, RAM/VRAM, asset loading, model inference cost, final render time, storage and manual intervention count. Use Unreal Insights and suitable native profilers where available. Evaluate visual quality, spatial consistency, temporal continuity, physical behavior and cross-system causality separately.
+## 7. Software Factory
 
-Report trade-offs and regressions, not only improvements. Distinguish theoretical complexity, estimated performance and measured performance. Do not claim general superiority from a single demonstration.
+Optimize the entire delivery process for small independent changes, reproducible evidence, short feedback loops, early failure detection, traceability, reversible changes, reduced manual review and structural prevention of recurring faults.
 
-Initial vertical slice: autonomously create a small original street or natural environment containing people, vehicles, animals and dynamic environmental effects. Demonstrate continuous world evolution, representative cross-system interactions, a persistent destructive state change, and multiple camera shots of the same world. Expand the range and fidelity of phenomena after establishing this baseline. Hardware and numerical targets remain provisional until measured.
+Do not optimize lines of code, PR count, task count or test count as ends in themselves. Improve both delivery throughput and quality stability. Preserve the ability to reproduce and revert accepted changes.
 
-## Safety, licensing and reproducibility
+## 8. Quality Metrics and gates
 
-Respect engine, asset, model and dataset licenses; public source access is not equivalent to open-source redistribution permission. Record asset provenance and applicable restrictions. Do not commit proprietary engine source, unlicensed assets, credentials or secrets.
+| Metric | Target or interpretation |
+| --- | --- |
+| Type safety | Zero new type errors |
+| Static analysis | Zero new lint/static-analysis violations |
+| Architecture | Zero new forbidden dependencies or boundary violations |
+| Mandatory tests | 100% pass; skipped or unrun mandatory checks do not pass |
+| Regression | Zero known newly introduced regressions |
+| Acceptance coverage | Every acceptance criterion has an identified verification method and evidence |
+| Technical debt | No unnecessary new debt; justified exceptions explicitly recorded |
+| Change failure rate | Reduce over time using consistent definitions |
+| Revert rate | Track and reduce avoidable reversions; never discourage necessary rollback |
+| Change lead time | Reduce while maintaining quality |
+| Manual review burden | Reduce mechanically decidable review work |
+| Recurrence | Convert repeated defects into enforceable constraints |
+| Maintainability | Explicit ownership, clear contracts, understandable changes |
 
-Run untrusted generated code in an appropriately restricted environment. Validate tool inputs, constrain filesystem/network access and resource budgets, and avoid destructive operations without authorization. Pin dependencies and engine versions once selected, and provide reproducible CLI workflows where feasible.
+Track delivery metrics over a declared observation window with defined denominators (e.g., failed deployed changes / deployed changes, reverted changes / merged changes). Report N/A when the denominator is zero or data is unavailable. Do not fabricate measurements or impose unsupported numerical targets. Coverage percentages alone do not establish adequate tests.
 
-## Reporting
+Quality gates are PASS, FAIL, NOT RUN or N/A with justification. Mandatory FAIL or NOT RUN prevents verified completion. N/A is allowed only when the check genuinely does not apply; do not use it to bypass a requirement.
 
-Clearly distinguish implemented, tested, proposed and unknown capabilities. State blockers and assumptions. Never present a simulated review as independent review or claim a test was executed when it was not.
+## 9. Standard implementation protocol
 
-The project succeeds by producing better worlds and films with less computation and less manual work, not by maximizing the amount of custom engine code.
+### Understand
+Identify requirements, acceptance criteria, existing code, dependencies, architecture, constraints, affected scope and risks.
+
+### Design
+Choose the smallest sufficient solution; define types, contracts, ownership, boundaries, verification and missing enforceable guarantees. Compare existing functionality and the option of doing nothing. For major decisions, perform adversarial review and record rejected alternatives.
+
+### Implement
+Follow healthy patterns, keep scope focused, exclude invalid states structurally and implement relevant tests and checks.
+
+### Verify
+Run applicable gates; compare evidence against acceptance criteria; fix failures and rerun checks. Record environment, commands, outcomes and artifacts.
+
+### Improve
+Check codebase health, remove unnecessary temporary complexity, add proportionate prevention mechanisms and disclose remaining debt or risks.
+
+## 10. Definition of Done
+
+A change is verified complete only when all applicable acceptance criteria are satisfied, architecture constraints hold, appropriate tests exist, mandatory gates pass, no known new regressions or verification bypasses remain, unnecessary debt has not been introduced, and the change and evidence are explainable and reproducible.
+
+If required evidence is missing or a gate fails, do not claim completion. A partially verified prototype may be useful but is not a verified production change.
+
+## 11. Reporting
+
+Provide a concise report with:
+
+- **Summary:** purpose and implemented changes.
+- **Architecture:** decisions, assumptions and impact.
+- **Verification:** executed checks, commands, outcomes and evidence.
+- **Quality Gates:** PASS / FAIL / NOT RUN / N/A with reasons.
+- **Risks:** residual risks, blockers and unverified claims.
+- **Technical Debt:** introduced, resolved or discovered debt.
+- **Prevention:** enforceable recurrence-prevention measures.
+- **Status:** Verified / Partially Verified / Failed. Verified requires the Definition of Done; Partially Verified means required evidence is incomplete without a known failing mandatory gate; Failed means a mandatory gate or acceptance criterion is known to fail.
+
+Never claim independent review when only self-review occurred. Never fabricate test results, citations or measurements.
+
+## 12. BangParticle algorithm and scientific assurance
+
+For consequential simulation, compression, rendering or scheduling algorithms, specify input domain, units, state ownership, time model, reference semantics, assumptions, invariants, failure modes and error tolerances before optimization.
+
+- Distinguish exact transformations from approximations. Prove equivalence or error bounds where tractable and warranted; validate numerical stability, floating-point effects, conservation laws where applicable and long-horizon behavior.
+- Use Lean/Mathlib for selected mathematical claims, TLA+ or other model checkers where appropriate, high-precision reference implementations, property-based tests and differential tests. Do not mandate a formal tool for trivial changes.
+- For required Lean proofs, pin toolchains, reject sorry-dependent proofs and unapproved axioms, inspect transitive axiom dependencies and audit the theorem statement for vacuity or weakened assumptions.
+- A proof of an abstract model is not a proof of compiled GPU code. Record implementation conformance evidence separately, including compiler settings, precision, race/memory checks and domain restrictions.
+- Validate physical models against analytical solutions or real-world measurements; validate visual and temporal realism using suitable reference footage, controlled metrics and independent judgment. A renderer's output alone is not ground truth.
+- Explore compact procedural representations, incremental computation, locality, multirate integration, adaptive fidelity, shared fields, batching, caching and validated reduced-order or learned models. Never assume compact representation implies cheap evolution.
+- Preserve off-camera causal effects and persistent identity/history; define fidelity-transition contracts. Use checkpoints or recorded state for consistent repeated filming; do not assume universal deterministic replay.
+- Keep experimental algorithms isolated until their claim-specific gates pass. Record provenance and code/configuration hashes with evidence. Revalidate affected evidence after changes.
+- Run heavy proofs and searches outside the frame loop. Runtime contracts must be cheap enough to meet budgets, detect unsupported inputs and use a validated fallback or explicitly reject execution. Do not silently violate quality or timing requirements.
+- Search for better algorithms without making delivery dependent on an undiscovered breakthrough. Seek adversarial counterexamples and independent review for consequential claims.
+
+## 13. Hardware and performance gates
+
+Measure on the actual Olares One before claiming target-hardware success. Compare viable backends at matched output quality, workload, physical accuracy and operating conditions. Use native profilers, GPU timing with correct synchronization, and whole-system energy measurements when available.
+
+Track cold/warm world creation, simulation real-time factor, end-to-end recording time, frame latency percentiles, dropped frames, peak VRAM/RAM, transfers, acceleration structure updates, inference, storage, encoding, sustained thermal performance and energy. Record versions, hardware, seeds, input assets, settings, repetitions and variance. Include setup and preprocessing in end-to-end results; disclose external services and their costs.
+
+The provisional filming target is 4K at 24 fps or faster (41.67 ms mean frame interval at 24 fps), with world evolution and recording at least real-time and no required post-capture offline rendering. Establish explicit latency, fidelity, workload and memory thresholds before declaring a benchmark passed. A mean FPS alone is insufficient. These are targets, not measured results.
+
+Start with a small original dynamic environment, test representative cross-system interactions, persistent destruction and multiple cameras. Compare against the simplest native implementation and alternative viable backends. Expand workload and fidelity without hiding failures. Optimize only where end-to-end gains justify integration and maintenance costs.
+
+## 14. Safety, licensing and reproducibility
+
+Respect engine, asset, model and dataset licenses. Record provenance and redistribution rights. Never commit proprietary engine source, unauthorized assets, secrets or credentials. Isolate untrusted generated code with least privilege and resource limits; do not run untrusted public PR code on a privileged personal GPU runner. Preserve rollback and avoid destructive operations without authorization.
+
+## Highest principle
+
+Trust is earned through structural constraints and reproducible evidence, not an LLM's confidence. Build systems in which incorrect changes are difficult to introduce and easy to detect. Leave the next agent a safer, clearer codebase.
+
+BangParticle succeeds by producing better worlds and films with less computation and manual work, not by maximizing custom code or verification infrastructure.
