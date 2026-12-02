@@ -169,8 +169,8 @@ def check_bash(payload: dict[str, Any], root: Path = ROOT) -> str | None:
         return "BLOCKED: --no-verify bypasses checks (AGENTS.md: never bypass checks)."
     if _MERGE_API.search(command) or re.search(r"\bgh\s+pr\s+merge\b", command):
         return (
-            "BLOCKED: agents do not merge. Merge requires CI PASS, independent reviewer PASS "
-            "and no protected paths; the owner or the trusted merge job performs it."
+            "BLOCKED: do not merge directly. Use `python -m tools.auto_merge <pr>`, which "
+            "merges only when CI, independent review and protected-path checks all pass."
         )
     patterns = protected_patterns(root)
     for words in _segments(command):
