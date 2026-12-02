@@ -28,6 +28,10 @@ Measure actual Olares One before claiming success. Match workload, fidelity and 
 
 Optimize total elapsed time, compute, energy, tokens, tool calls, transfers and maintenance subject to unchanged correctness, quality and safety. Prefer locality, compact representations, incremental/lazy evaluation, bounded concurrency and reuse where validated. Cache only complete relevant input/toolchain/policy/environment dependencies with trusted provenance; invalidate transitively and fall back to full checks on uncertainty. Measure serial vs parallel and full vs incremental before claiming gains. Do not invent schedulers, RAG or agent swarms without measured need. Track delivery lead time, failure/revert rates, review burden and recurrence with defined denominators/windows; report N/A for missing data. Never optimize code/PR/test counts as ends.
 
+## Autonomous operation
+
+The owner (@ryosk7) delegates routine development to agents without human intervention (approved 2026-12-02). One scheduled run per day selects one unblocked issue, delivers one scoped PR, and merges it only when all of: mandatory gates PASS in CI; an independent reviewer agent that shares no context with the author returns PASS against this contract and the issue's acceptance criteria; and the diff touches no protected path. Protected paths are those listed in `.github/CODEOWNERS`; agents never change them. When a protected change is needed, open or update an issue labeled `needs-human` with the proposal and continue other work. Work requiring unavailable hardware (e.g. Olares One measurements) is reported NOT RUN, never simulated. This section is itself protected.
+
 ## Safety and reporting
 
 Respect licenses and provenance; never commit secrets, unauthorized assets or proprietary source. Sandbox generated code, restrict access/resources, avoid destructive operations without authorization. Record evidence against exact code/config/environment; revalidate on relevant changes. Seek independent adversarial review for major decisions; label self-review accurately.
