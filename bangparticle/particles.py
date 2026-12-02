@@ -8,7 +8,7 @@ Domain (frozen for M3, #5):
   Inputs outside the domain are rejected with ValueError (no silent fallback).
 
 Exact-equivalence argument for ``pairs_cell_list`` == ``pairs_brute``:
-both use the same predicate ``_dist2(p[i], p[j]) < c*c`` with i < j, and both return the
+both use the same predicate ``dist2(p[i], p[j]) < c*c`` with i < j, and both return the
 pairs sorted, so equal sets give bitwise-equal downstream force sums. Cells have width
 w = c * (1 + CELL_MARGIN). If the floating-point predicate holds, each true component
 separation is at most c * (1 + ~4u) (u = 2^-53), i.e. < (1 - 9e-7) w. With the extent bound,
@@ -58,14 +58,14 @@ class State:
                     raise ValueError(f"{name} {index} must be 3 finite floats")
 
 
-def _dist2(a: Vec3, b: Vec3) -> float:
+def dist2(a: Vec3, b: Vec3) -> float:
     dx = a[0] - b[0]
     dy = a[1] - b[1]
     dz = a[2] - b[2]
     return dx * dx + dy * dy + dz * dz
 
 
-def _check_domain(positions: Sequence[Vec3], cutoff: float) -> None:
+def check_domain(positions: Sequence[Vec3], cutoff: float) -> None:
     if not (math.isfinite(cutoff) and cutoff > 0):
         raise ValueError(f"cutoff must be finite and positive, got {cutoff!r}")
     limit = MAX_EXTENT_IN_CUTOFFS * cutoff
@@ -76,18 +76,18 @@ def _check_domain(positions: Sequence[Vec3], cutoff: float) -> None:
 
 def pairs_brute(positions: Sequence[Vec3], cutoff: float) -> list[Pair]:
     """Reference: all i < j with squared distance < cutoff^2, O(N^2), sorted."""
-    _check_domain(positions, cutoff)
+    check_domain(positions, cutoff)
     c2 = cutoff * cutoff
     n = len(positions)
     return [
-        (i, j) for i in range(n) for j in range(i + 1, n) if _dist2(positions[i], positions[j]) < c2
+        (i, j) for i in range(n) for j in range(i + 1, n) if dist2(positions[i], positions[j]) < c2
     ]
 
 
 def pairs_cell_list(positions: Sequence[Vec3], cutoff: float) -> list[Pair]:
     """Candidate: same pair set as ``pairs_brute`` via a uniform cell grid, ~O(N) at fixed
     density, sorted."""
-    _check_domain(positions, cutoff)
+    check_domain(positions, cutoff)
     c2 = cutoff * cutoff
     width = cutoff * (1 + CELL_MARGIN)
     cells: dict[tuple[int, int, int], list[int]] = {}
@@ -104,7 +104,7 @@ def pairs_cell_list(positions: Sequence[Vec3], cutoff: float) -> list[Pair]:
             for i in members:
                 pi = positions[i]
                 for j in others:
-                    if i < j and _dist2(pi, positions[j]) < c2:
+                    if i < j and dist2(pi, positions[j]) < c2:
                         found.append((i, j))
     found.sort()
     return found
@@ -140,7 +140,7 @@ def pairs_spatial_hash(positions: Sequence[Vec3], cutoff: float) -> list[Pair]:
     collisions are resolved by comparing exact cell coordinates, so each pair is found once
     and the result equals ``pairs_brute`` exactly.
     """
-    _check_domain(positions, cutoff)
+    check_domain(positions, cutoff)
     n = len(positions)
     c2 = cutoff * cutoff
     width = cutoff * (1 + CELL_MARGIN)
@@ -171,7 +171,7 @@ def pairs_spatial_hash(positions: Sequence[Vec3], cutoff: float) -> list[Pair]:
             bucket = _cell_hash(neighbour, mask)
             for slot in range(start[bucket], start[bucket + 1]):
                 j = order[slot]
-                if i < j and cells[j] == neighbour and _dist2(pi, positions[j]) < c2:
+                if i < j and cells[j] == neighbour and dist2(pi, positions[j]) < c2:
                     found.append((i, j))
     found.sort()
     return found
@@ -190,7 +190,7 @@ def forces(
     energy = 0.0
     for i, j in find_pairs(positions, model.cutoff):
         a, b = positions[i], positions[j]
-        r = math.sqrt(_dist2(a, b))
+        r = math.sqrt(dist2(a, b))
         if r == 0.0:
             raise ValueError(f"particles {i} and {j} coincide; force direction undefined")
         overlap = model.cutoff - r
