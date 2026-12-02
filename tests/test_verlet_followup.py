@@ -81,7 +81,7 @@ def test_verlet_budget_by_hand() -> None:
 def test_skin_without_reuse_costs_more_than_no_skin() -> None:
     base = particle_budget(OLARES_ONE_NOMINAL)
     no_reuse = particle_budget(OLARES_ONE_NOMINAL, Assumptions(skin_fraction=0.2))
-    assert no_reuse.bytes_per_particle_substep > base.bytes_per_particle_substep - REBUILD_BYTES
+    assert no_reuse.bytes_per_particle_substep > base.bytes_per_particle_substep
 
 
 @pytest.mark.parametrize(
@@ -90,6 +90,8 @@ def test_skin_without_reuse_costs_more_than_no_skin() -> None:
         {"skin_fraction": -0.1},
         {"skin_fraction": math.nan},
         {"rebuild_interval": 0},
+        {"skin_fraction": 0.1, "rebuild_interval": 1.5},
+        {"skin_fraction": 0.1, "rebuild_interval": True},
         {"skin_fraction": 0.0, "rebuild_interval": 4},
     ],
 )

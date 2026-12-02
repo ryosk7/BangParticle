@@ -14,6 +14,9 @@ DRAM traffic per particle per substep (neighbour rebuild every substep):
 Verlet-skin mode (skin_fraction s > 0, see bangparticle.verlet_list): the 148 B rebuild part
 is paid once per rebuild_interval substeps; each substep instead streams the stored neighbour
 list (uint32 per entry, entries = (4/3) pi rho (1 + s)^3), which also stays resident.
+Omitted (small once amortised over the interval, so the bound is slightly optimistic):
+writing the list at each rebuild (~entries x 4 B) and position misses on the larger
+rebuild candidate set.
 """
 
 from __future__ import annotations
@@ -56,8 +59,12 @@ class Assumptions:
             raise ValueError("substeps_per_frame must be >= 1")
         if not (math.isfinite(self.skin_fraction) and self.skin_fraction >= 0):
             raise ValueError("skin_fraction must be finite and >= 0")
-        if self.rebuild_interval < 1:
-            raise ValueError("rebuild_interval must be >= 1")
+        if (
+            isinstance(self.rebuild_interval, bool)
+            or not isinstance(self.rebuild_interval, int)
+            or self.rebuild_interval < 1
+        ):
+            raise ValueError("rebuild_interval must be an integer >= 1")
         if self.skin_fraction == 0 and self.rebuild_interval != 1:
             raise ValueError("reusing neighbours without a skin is incorrect")
         for name in ("fps", "density_per_cutoff3"):
