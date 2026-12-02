@@ -7,6 +7,8 @@ agent; CI and repository rules remain the authoritative enforcement.
   pre-edit   Block Edit/Write/NotebookEdit to protected paths (.github/CODEOWNERS).
   pre-bash   Block git commit/push that includes protected paths, check bypasses
              (--no-verify), force pushes, direct pushes to main, and PR merges via API.
+  post-edit  Format an edited Python file with ruff and report remaining lint errors at once,
+             so failures surface per edit instead of at the final gate.
   stop       Refuse to finish while the change is unverified: run tools.verify and block
              on any non-PASS result.
 """
@@ -197,7 +199,43 @@ def check_stop(payload: dict[str, Any], root: Path = ROOT) -> str | None:
     return None
 
 
-CHECKS = {"pre-edit": check_edit, "pre-bash": check_bash, "stop": check_stop}
+def check_post_edit(payload: dict[str, Any], root: Path = ROOT) -> str | None:
+    tool_input: dict[str, Any] = payload.get("tool_input") or {}
+    target = tool_input.get("file_path")
+    if not isinstance(target, str) or not target.endswith(".py"):
+        return None
+    rel = _relative(target, root)
+    if rel is None:
+        return None
+    try:
+        subprocess.run(
+            ("uv", "run", "--locked", "ruff", "format", "--quiet", rel),
+            cwd=root,
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )
+        lint = subprocess.run(
+            ("uv", "run", "--locked", "ruff", "check", "--fix", "--quiet", rel),
+            cwd=root,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return f"ruff NOT RUN on {rel}: {exc}"
+    if lint.returncode != 0:
+        return f"ruff found problems in {rel}; fix now:\n{(lint.stdout + lint.stderr)[-2000:]}"
+    return None
+
+
+CHECKS = {
+    "pre-edit": check_edit,
+    "pre-bash": check_bash,
+    "post-edit": check_post_edit,
+    "stop": check_stop,
+}
 
 
 def main(argv: Sequence[str] = sys.argv[1:]) -> int:

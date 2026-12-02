@@ -1,5 +1,6 @@
 # Bootstrap owner; repository rules must require independent approval.
 /AGENTS.md @ryosk7
+/CLAUDE.md @ryosk7
 /.github/ @ryosk7
 /.claude/ @ryosk7
 /tools/ @ryosk7

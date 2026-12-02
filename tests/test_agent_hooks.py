@@ -47,6 +47,8 @@ def test_repository_codeowners_protects_policy_tests_ci_and_hooks() -> None:
         ".github/CODEOWNERS",
         ".github/workflows/quality.yml",
         ".claude/settings.json",
+        ".claude/agents/reviewer.md",
+        "CLAUDE.md",
         "tools/agent_hooks.py",
         "tests/test_agent_hooks.py",
         "pyproject.toml",
@@ -144,3 +146,17 @@ def test_cli_exit_codes(repo: Path) -> None:
     assert run("pre-edit", json.dumps(_edit(str(repo / "pkg" / "a.py")))) == 0
     assert run("pre-bash", "not json") == 2
     assert run("unknown", "{}") == 2
+
+
+def test_settings_deny_bypasses_and_claude_md_imports_contract() -> None:
+    settings = json.loads((ROOT / ".claude" / "settings.json").read_text())
+    deny = settings["permissions"]["deny"]
+    assert "Bash(git push --force:*)" in deny and "Bash(gh pr merge:*)" in deny
+    allow = settings["permissions"]["allow"]
+    assert not any("merge" in rule or "--force" in rule for rule in allow)
+    assert (ROOT / "CLAUDE.md").read_text().startswith("@AGENTS.md")
+
+
+def test_post_edit_ignores_non_python_and_outside_files(repo: Path) -> None:
+    assert hooks.check_post_edit(_edit(str(repo / "README.md")), repo) is None
+    assert hooks.check_post_edit(_edit("/tmp/elsewhere.py"), repo) is None
