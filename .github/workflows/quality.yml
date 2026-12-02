@@ -18,30 +18,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
           version: "0.8.22"
           enable-cache: true
-      - name: Generate missing lock for bootstrap (does not pass the gate)
-        run: |
-          if [ ! -f uv.lock ]; then
-            uv lock
-            echo "::error::Commit the generated uv.lock and rerun verification."
-            exit 1
-          fi
       - run: uv sync --locked
       - run: uv run --locked python -m tools.verify
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: dependency-lock
-          path: uv.lock
-          if-no-files-found: warn
-          retention-days: 7
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: verification-results

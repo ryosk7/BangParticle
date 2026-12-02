@@ -6,7 +6,7 @@ Research target: autonomous persistent worlds and real-time or faster photoreali
 
 ## Development
 
-Install uv and use Python 3.12.
+Install uv 0.8.22 (the version CI pins) and use Python 3.12.
 
 ```sh
 uv sync --locked
