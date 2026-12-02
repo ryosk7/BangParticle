@@ -25,8 +25,22 @@ jobs:
         with:
           version: "0.8.22"
           enable-cache: true
+      - name: Generate missing lock for bootstrap (does not pass the gate)
+        run: |
+          if [ ! -f uv.lock ]; then
+            uv lock
+            echo "::error::Commit the generated uv.lock and rerun verification."
+            exit 1
+          fi
       - run: uv sync --locked
       - run: uv run --locked python -m tools.verify
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dependency-lock
+          path: uv.lock
+          if-no-files-found: warn
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         if: always()
         with:
