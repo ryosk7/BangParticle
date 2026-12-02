@@ -1,0 +1,10 @@
+# Bootstrap owner; repository rules must require independent approval.
+/AGENTS.md @ryosk7
+/.github/ @ryosk7
+/tools/ @ryosk7
+/tests/ @ryosk7
+/pyproject.toml @ryosk7
+/uv.lock @ryosk7
+/policy/ @ryosk7
+/verification/ @ryosk7
+/benchmarks/acceptance/ @ryosk7
