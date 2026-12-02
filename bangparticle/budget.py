@@ -60,8 +60,7 @@ class Assumptions:
         if not (math.isfinite(self.skin_fraction) and self.skin_fraction >= 0):
             raise ValueError("skin_fraction must be finite and >= 0")
         if (
-            isinstance(self.rebuild_interval, bool)
-            or not float(self.rebuild_interval).is_integer()
+            type(self.rebuild_interval) is not int  # rejects bool and integral floats
             or self.rebuild_interval < 1
         ):
             raise ValueError("rebuild_interval must be an integer >= 1")
@@ -85,7 +84,7 @@ class Assumptions:
 
 @dataclass(frozen=True)
 class Budget:
-    candidates_per_particle: float
+    candidates_per_particle: float  # pairs tested per particle at each neighbour search
     interactions_per_particle: float
     bytes_per_particle_substep: float
     flop_per_particle_substep: float
