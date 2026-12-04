@@ -12,6 +12,10 @@ GitHub Issues are the sole live roadmap, dependency and task source. Retrieve is
 
 Understand → Design → Implement → Verify → Improve. Freeze acceptance criteria, invariants, boundaries, error budgets and verification methods before evaluating candidates. Keep changes small, reversible and scoped. Inspect existing patterns critically; remove relevant duplication and debt, record unrelated risks. Do not scale automation before reproducible environments, stable builds, reliable checks, observability and rollback exist.
 
+Roles: the owner sets goals, requirements and key decisions. ChatGPT designs computation theory, mathematical models, novel algorithms, complexity/error analysis, counterexamples, implementable specifications and adversarial reviews. Claude Code implements, tests, optimizes and fixes against those specifications, and does not present its own algorithm designs as reviewed specifications. Lean and similar tools provide selective formal verification, CI implementation quality, Olares One measurements, GitHub Issues tasks, specifications and evidence. Concrete algorithm research proceeds in parallel with foundation work and does not wait for it.
+
+Each algorithm specification states the mathematical model; variables, units, frames, time and precision; data structures; pseudocode; time/space complexity; GPU parallelization; validity conditions; invariants; error bound; counterexamples; reference implementation; baselines; failure conditions and fallback; and acceptance criteria. Keep research candidates and general formulations distinct from adopted specifications.
+
 ## Trust and enforcement
 
 Build assurance from structural types/contracts/ownership and module boundaries, then static checks, dynamic tests, advanced property/model/formal checks, then human judgment for unresolved requirements and trade-offs. Higher layers do not replace lower ones. Prefer enforceable constraints over comments; use documentation for irreducible rationale. Prevent recurring faults with tests or structural rules. Verify UI rendering and interactions when changed; consider model checking for complex state/concurrency.
