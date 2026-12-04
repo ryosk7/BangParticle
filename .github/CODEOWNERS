@@ -3,7 +3,12 @@
 /CLAUDE.md @ryosk7
 /.github/ @ryosk7
 /.claude/ @ryosk7
-/tools/verify.py @ryosk7
+/tools/verify.sh @ryosk7
+/rust-toolchain.toml @ryosk7
+/proofs/lean-toolchain @ryosk7
+/proofs/CheckAxioms.lean @ryosk7
+/proofs/AxiomAudit.lean @ryosk7
+/proofs/AuditFixtures/ @ryosk7
 /policy/ @ryosk7
 /verification/ @ryosk7
 /benchmarks/acceptance/ @ryosk7
