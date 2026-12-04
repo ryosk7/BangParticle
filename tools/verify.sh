@@ -16,26 +16,29 @@ lean() {
   (
     cd proofs
     lake build
-    # Every theorem in the library must be listed in CheckAxioms.lean ...
-    local missing=0
-    while read -r name; do
-      if ! grep -qx "#print axioms BangParticle.${name}" CheckAxioms.lean; then
-        echo "axiom audit: theorem ${name} is not listed in proofs/CheckAxioms.lean" >&2
-        missing=1
+    # Every declaration under BangParticle (enumerated from the Lean environment, not grepped)
+    # may depend only on propext, Classical.choice and Quot.sound; sorry or any axiom fails.
+    lake env lean CheckAxioms.lean
+    # Regression fixtures for the audit itself: "-- expect: PASS" must pass, "-- expect: FAIL"
+    # must fail with the audit error (not with some unrelated error).
+    local fixture expect out status failed=0
+    for fixture in AuditFixtures/*.lean; do
+      expect=$(grep -oE -- "-- expect: (PASS|FAIL)" "$fixture" | awk '{print $3}')
+      set +e
+      out=$(lake env lean "$fixture" 2>&1)
+      status=$?
+      set -e
+      if [ "$expect" = PASS ] && [ "$status" -eq 0 ]; then
+        echo "audit fixture $fixture: PASS as expected"
+      elif [ "$expect" = FAIL ] && [ "$status" -ne 0 ] && grep -q "axiom audit: disallowed axiom" <<<"$out"; then
+        echo "audit fixture $fixture: rejected as expected"
+      else
+        echo "audit fixture $fixture: expected ${expect:-<missing expect line>}, got exit $status" >&2
+        printf '%s\n' "$out" >&2
+        failed=1
       fi
-    done < <(grep -rhoE '^theorem [A-Za-z0-9_]+' BangParticle | awk '{print $2}')
-    [ "$missing" -eq 0 ]
-    # ... and may depend only on propext, Classical.choice and Quot.sound (no sorryAx).
-    local out expected allowed total
-    out=$(lake env lean CheckAxioms.lean)
-    printf '%s\n' "$out"
-    expected=$(grep -c '^#print axioms' CheckAxioms.lean)
-    allowed=$(printf '%s\n' "$out" | grep -cE "^'[^']+' (depends on axioms: \[((propext|Classical\.choice|Quot\.sound)(, )?)+\]|does not depend on any axioms)$" || true)
-    total=$(printf '%s\n' "$out" | grep -c . || true)
-    if [ "$allowed" -ne "$expected" ] || [ "$total" -ne "$expected" ]; then
-      echo "axiom audit FAILED: ${allowed}/${expected} theorems on allowed axioms, ${total} output lines" >&2
-      exit 1
-    fi
+    done
+    [ "$failed" -eq 0 ]
   )
 }
 

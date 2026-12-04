@@ -521,3 +521,23 @@ fn main_require_gpu_exit_code() {
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn command_timeout_kills_and_reports() {
+    let start = std::time::Instant::now();
+    let e =
+        probe::run_command_with_timeout(&["sleep", "5"], Duration::from_millis(200)).unwrap_err();
+    assert!(e.0.contains("timed out"), "{e}");
+    assert!(
+        start.elapsed() < Duration::from_secs(3),
+        "child was not killed promptly"
+    );
+}
+
+#[test]
+fn missing_processor_entries_are_unavailable_not_zero() {
+    let mut map = files();
+    map.insert("/proc/cpuinfo", "model name\t: Some CPU\n");
+    let (host, _) = probe_host(&reader(map)).unwrap();
+    assert!(is_unavailable(host.get("logical_cpus").unwrap()));
+}

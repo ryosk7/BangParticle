@@ -128,6 +128,11 @@ pub type Reader<'a> = &'a dyn Fn(&str) -> io::Result<String>;
 
 /// Run a query command with a timeout; non-zero exit, timeout or undecodable output fail.
 pub fn run_command(command: &[&str]) -> Result<String, ProbeError> {
+    run_command_with_timeout(command, COMMAND_TIMEOUT)
+}
+
+/// [`run_command`] with an explicit timeout; the child is killed when it expires.
+pub fn run_command_with_timeout(command: &[&str], timeout: Duration) -> Result<String, ProbeError> {
     let (program, args) = command
         .split_first()
         .ok_or_else(|| ProbeError("empty command".into()))?;
@@ -148,14 +153,14 @@ pub fn run_command(command: &[&str]) -> Result<String, ProbeError> {
         let mut buf = Vec::new();
         stderr.read_to_end(&mut buf).map(|_| buf)
     });
-    let deadline = Instant::now() + COMMAND_TIMEOUT;
+    let deadline = Instant::now() + timeout;
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) if Instant::now() >= deadline => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return err(format!("{program}: timed out after {COMMAND_TIMEOUT:?}"));
+                return err(format!("{program}: timed out after {timeout:?}"));
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(5)),
             Err(e) => return err(format!("{program}: {e}")),
@@ -499,7 +504,13 @@ pub fn probe_host(read: Reader<'_>) -> Result<(Json, u64), ProbeError> {
     );
     let host = Json::object([
         ("cpu_model", Json::Str(parse_cpu_model(&cpuinfo)?)),
-        ("logical_cpus", Json::Int(count_processors(&cpuinfo) as i64)),
+        (
+            "logical_cpus",
+            match count_processors(&cpuinfo) {
+                0 => unavailable("no processor entries in /proc/cpuinfo"),
+                n => Json::Int(n as i64),
+            },
+        ),
         ("memory_total_bytes", Json::Int(total as i64)),
         ("memory_available_bytes", Json::Int(available as i64)),
         ("kernel", kernel),

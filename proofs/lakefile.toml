@@ -1,5 +1,5 @@
 name = "BangParticle"
-defaultTargets = ["BangParticle"]
+defaultTargets = ["BangParticle", "AxiomAudit"]
 
 [leanOptions]
 autoImplicit = false
@@ -11,3 +11,6 @@ rev = "v4.36.0"
 
 [[lean_lib]]
 name = "BangParticle"
+
+[[lean_lib]]
+name = "AxiomAudit"

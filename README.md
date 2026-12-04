@@ -8,7 +8,7 @@ Research target: autonomous persistent worlds and real-time or faster photoreali
 
 - `src/`: Rust crate. CPU reference simulation (`particles`, `verlet_list`), spec-derived budget, hardware probe and evidence tooling. No third-party crates.
 - `src/bin/`: `probe` (read-only host record, M1 #3), `neighbors_benchmark`, `verlet_benchmark` (M3 #5).
-- `proofs/`: Lean 4 + Mathlib proofs of the real-number correctness arguments behind the neighbour search. They do not cover floating-point rounding or GPU code.
+- `proofs/`: Lean 4 + Mathlib proofs of the real-number correctness arguments behind the neighbour search. They do not cover floating-point rounding or GPU code. `AxiomAudit.lean` enumerates every declaration and rejects `sorry` or non-standard axioms; `AuditFixtures/` are its regression cases.
 
 ## Development
 
