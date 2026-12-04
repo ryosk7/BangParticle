@@ -25,11 +25,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 1
-      # Install the locked development environment for explicit verification.
-      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
-        with:
-          version: "0.8.22"
-      - run: uv sync --locked
+      # Install the pinned Rust toolchain for explicit verification (Lean: tools/verify.sh lean).
+      - run: rustup toolchain install
       - uses: anthropics/claude-code-action@9f8ede8e419ef9c96137a6e6da7e943d25a08412 # v1.0.292
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

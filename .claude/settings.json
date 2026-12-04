@@ -2,8 +2,9 @@
   "permissions": {
     "defaultMode": "acceptEdits",
     "allow": [
-      "Bash(uv *)",
-      "Bash(python -m *)",
+      "Bash(cargo *)",
+      "Bash(lake *)",
+      "Bash(tools/verify.sh *)",
       "Bash(git status *)",
       "Bash(git diff *)",
       "Bash(git log *)",

@@ -1,0 +1,18 @@
+[package]
+name = "bangparticle"
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+description = "BangParticle reference simulation, measurement and evidence tooling"
+
+# No third-party dependencies: the standard library covers the current needs
+# (JSON output and SHA-256 are implemented and tested in-crate).
+[dependencies]
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }

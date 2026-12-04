@@ -16,21 +16,21 @@ jobs:
   verify:
     name: verify
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+      # Installs the toolchain pinned in rust-toolchain.toml (with clippy and rustfmt).
+      - run: rustup toolchain install
+      - run: tools/verify.sh rust
+      # Installs elan and the toolchain pinned in proofs/lean-toolchain, fetches the Mathlib
+      # build cache for the pinned manifest and builds the proofs.
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
         with:
-          version: "0.8.22"
-          enable-cache: true
-      - run: uv sync --locked
-      - run: uv run --locked python -m tools.verify
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
-        with:
-          name: verification-results
-          path: .verification/results.json
-          if-no-files-found: warn
-          retention-days: 14
+          lake-package-directory: proofs
+          use-mathlib-cache: true
+          build: true
+          test: false
+          lint: false
+      - run: tools/verify.sh lean
