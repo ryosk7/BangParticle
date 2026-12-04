@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import platform
 import shutil
@@ -174,6 +175,8 @@ def summarize(samples: Sequence[Row]) -> dict[str, Any]:
 def compare_to_nominal(gpu: Row, host_mem_total: int, spec: HardwareSpec) -> dict[str, Any]:
     """Measured / nominal ratios for like-for-like figures; usable VRAM is memory.free."""
     total, free = gpu["memory.total"], gpu["memory.free"]
+    if spec.gpu_memory.unit != "B" or spec.host_memory.unit != "B":
+        raise ProbeError("nominal memory figures must be in bytes")
     if not (isinstance(total, float) and isinstance(free, float)):
         raise ProbeError("memory.total and memory.free must be numeric")
     return {
@@ -202,7 +205,10 @@ def probe_gpu(run: Runner, samples: int, interval: float) -> dict[str, Any]:
     for i in range(samples):
         if i:
             time.sleep(interval)
-        series.extend(_nvidia(run, "query-gpu", SAMPLE))
+        rows = _nvidia(run, "query-gpu", SAMPLE)
+        if len(rows) != 1:  # a GPU appearing or vanishing mid-run must not mix devices
+            raise ProbeError(f"sample {i}: expected exactly one GPU, found {len(rows)}")
+        series.extend(rows)
     apps = _nvidia(run, "query-compute-apps", APPS)
     used = [a["used_memory"] for a in apps]
     return {
@@ -238,8 +244,8 @@ def probe_host(read: Callable[[str], str]) -> dict[str, Any]:
     except (OSError, ValueError) as exc:
         host["cpu_max_hz"] = _unavailable(exc)
     try:
-        host["os"] = platform.freedesktop_os_release().get("PRETTY_NAME")
-    except OSError as exc:
+        host["os"] = platform.freedesktop_os_release()["PRETTY_NAME"]
+    except (OSError, KeyError) as exc:
         host["os"] = _unavailable(exc)
     try:
         int(read(RAPL))
@@ -270,7 +276,7 @@ def collect(
     gpu: dict[str, Any] | None = None
     try:
         host = probe_host(read)
-    except (OSError, ProbeError) as exc:
+    except (OSError, ValueError, ProbeError) as exc:  # ValueError covers UnicodeDecodeError
         record["host"] = _unavailable(exc)
     try:
         gpu = probe_gpu(run, samples, interval)
@@ -301,8 +307,8 @@ def main() -> int:
     args = parser.parse_args()
     if args.samples < 1:
         parser.error("--samples must be positive")
-    if args.interval < 0:
-        parser.error("--interval must be non-negative")
+    if not (math.isfinite(args.interval) and args.interval >= 0):
+        parser.error("--interval must be finite and non-negative")
     record = collect(args.samples, args.interval)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(record, indent=2) + "\n")

@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
-import math
 import sys
 from collections.abc import Sequence
+from fractions import Fraction
 from pathlib import Path
 
 import pytest
@@ -34,6 +35,7 @@ BANNER = (
     "+-----------------------------------------------------------------------------------------+\n"
     "| NVIDIA-SMI 595.84                 Driver Version: 595.84         CUDA Version: 13.2     |\n"
 )
+# Values from the same host, trimmed to the lines probe reads (+ one unrelated line it must skip).
 MEMINFO = "MemTotal:       98226312 kB\nMemFree:  1 kB\nMemAvailable:   56676732 kB\n"
 CPUINFO = "processor\t: 0\nmodel name\t: Intel(R) Core(TM) Ultra 9 275HX\n"
 FILES = {
@@ -134,10 +136,12 @@ def test_summarize_reports_median_range_and_refuses_partial_series() -> None:
 def test_compare_to_nominal_by_hand() -> None:
     (gpu,) = probe.parse_csv(STATIC_OUT, probe.STATIC)
     c = probe.compare_to_nominal(gpu, 98226312 * 1024, OLARES_ONE_NOMINAL)
-    assert math.isclose(c["gpu_memory_total_ratio"], 24463 / 24576)
+    # Exact: integer-valued operands below 2**53 and power-of-two scaling, so each ratio is
+    # the correctly rounded value of the exact fraction.
+    assert c["gpu_memory_total_ratio"] == float(Fraction(24463, 24576))
     assert c["gpu_memory_usable_bytes"] == 540 * 2**20
-    assert math.isclose(c["gpu_memory_usable_ratio"], 540 / 24576)
-    assert math.isclose(c["host_memory_total_ratio"], 98226312 / (96 * 2**20))
+    assert c["gpu_memory_usable_ratio"] == float(Fraction(540, 24576))
+    assert c["host_memory_total_ratio"] == float(Fraction(98226312, 96 * 2**20))
     assert "gpu_max_sm_clock_ratio" not in c  # max clock and boost clock are not like-for-like
     with pytest.raises(probe.ProbeError):
         probe.compare_to_nominal({**gpu, "memory.free": None}, 1, OLARES_ONE_NOMINAL)
@@ -214,6 +218,37 @@ def test_more_than_one_gpu_is_rejected() -> None:
     second = STATIC_OUT.splitlines()[1] + "\n"
     record = probe.collect(1, 0.0, run=make_run(static=STATIC_OUT + second), read=FILES.__getitem__)
     assert "exactly one GPU" in record["gpu"]["reason"]
+
+
+def test_gpu_count_change_between_samples_is_rejected() -> None:
+    second = SAMPLE_OUT.splitlines()[1] + "\n"
+    record = probe.collect(2, 0.0, run=make_run(sample=SAMPLE_OUT + second), read=FILES.__getitem__)
+    assert "sample 0: expected exactly one GPU, found 2" in record["gpu"]["reason"]
+
+
+def test_undecodable_proc_file_is_recorded() -> None:
+    def garbled(path: str) -> str:
+        raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+
+    record = probe.collect(1, 0.0, run=fake_run, read=garbled)
+    assert record["host"]["status"] == "unavailable"
+
+
+def test_nominal_units_are_checked() -> None:
+    (gpu,) = probe.parse_csv(STATIC_OUT, probe.STATIC)
+    spec = dataclasses.replace(
+        OLARES_ONE_NOMINAL,
+        gpu_memory=dataclasses.replace(OLARES_ONE_NOMINAL.gpu_memory, unit="GiB"),
+    )
+    with pytest.raises(probe.ProbeError, match="bytes"):
+        probe.compare_to_nominal(gpu, 1, spec)
+
+
+@pytest.mark.parametrize("interval", ["nan", "inf", "-1"])
+def test_interval_must_be_finite(interval: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "argv", ["probe", "--interval", interval])
+    with pytest.raises(SystemExit):
+        probe.main()
 
 
 def test_run_command_raises_on_failure() -> None:
