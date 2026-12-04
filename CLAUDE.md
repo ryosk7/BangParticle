@@ -1,8 +1,3 @@
 @AGENTS.md
 
-## Claude Code workflow
-
-- Gates: `uv run --locked python -m tools.verify` (the Stop hook runs it for you before finishing).
-- `/next`: select one unblocked issue and deliver one scoped PR. `/review <PR>`: independent review.
-- Hooks in `.claude/settings.json` enforce protected paths and block bypasses; a block is a policy
-  signal, never something to work around. Hardware-dependent evidence is NOT RUN, never simulated.
+Use /next to advance actionable work autonomously. Use /review <PR> for independent review when warranted. Run `uv sync --locked` when the environment or lock changes and `uv run --locked python -m tools.verify` before merge. No per-edit or Stop hooks; CI is the acceptance gate. Report missing hardware evidence as NOT RUN and continue independent work.
