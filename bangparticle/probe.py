@@ -29,36 +29,45 @@ from tools.verify import environment
 SCHEMA = 1
 MIB = 2**20
 
-STATIC_FIELDS = (
-    "name",
-    "uuid",
-    "pci.bus_id",
-    "driver_version",
-    "vbios_version",
-    "memory.total",
-    "memory.used",
-    "memory.free",
-    "power.default_limit",
-    "power.max_limit",
-    "clocks.max.sm",
-    "clocks.max.memory",
-    "compute_mode",
-    "persistence_mode",
+# (query field, exact csv header nvidia-smi prints for it, kind). The header carries the unit, so
+# checking it verifies units instead of assuming them; a renamed field or unit fails explicitly.
+Column = tuple[str, str, str]
+STATIC: tuple[Column, ...] = (
+    ("name", "name", "text"),
+    ("uuid", "uuid", "text"),
+    ("pci.bus_id", "pci.bus_id", "text"),
+    ("driver_version", "driver_version", "text"),
+    ("vbios_version", "vbios_version", "text"),
+    ("memory.total", "memory.total [MiB]", "number"),
+    ("memory.used", "memory.used [MiB]", "number"),
+    ("memory.free", "memory.free [MiB]", "number"),
+    ("power.default_limit", "power.default_limit [W]", "number"),
+    ("power.max_limit", "power.max_limit [W]", "number"),
+    ("clocks.max.sm", "clocks.max.sm [MHz]", "number"),
+    ("clocks.max.memory", "clocks.max.memory [MHz]", "number"),
+    ("compute_mode", "compute_mode", "text"),
+    ("persistence_mode", "persistence_mode", "text"),
 )
-SAMPLE_FIELDS = (
-    "temperature.gpu",
-    "power.draw",
-    "clocks.sm",
-    "clocks.mem",
-    "utilization.gpu",
-    "memory.used",
-    "pstate",
-    "clocks_event_reasons.active",
+SAMPLE: tuple[Column, ...] = (
+    ("temperature.gpu", "temperature.gpu", "number"),  # degrees C; nvidia-smi prints no unit
+    ("power.draw", "power.draw [W]", "number"),
+    ("clocks.sm", "clocks.current.sm [MHz]", "number"),
+    ("clocks.mem", "clocks.current.memory [MHz]", "number"),
+    ("utilization.gpu", "utilization.gpu [%]", "number"),
+    ("memory.used", "memory.used [MiB]", "number"),
+    ("pstate", "pstate", "text"),
+    ("clocks_event_reasons.active", "clocks_event_reasons.active", "text"),
 )
-NUMERIC_SAMPLE_FIELDS = SAMPLE_FIELDS[:6]
+APPS: tuple[Column, ...] = (
+    ("pid", "pid", "number"),
+    ("used_memory", "used_gpu_memory [MiB]", "number"),
+)
 TOOLCHAIN = ("nvidia-smi", "nvcc", "vulkaninfo", "ffmpeg")
+RAPL = "/sys/class/powercap/intel-rapl:0/energy_uj"
+NOT_AVAILABLE = ("[N/A]", "N/A", "[Not Supported]", "")
 
 Runner = Callable[[Sequence[str]], str]
+Row = dict[str, str | float | None]
 
 
 class ProbeError(RuntimeError):
@@ -77,26 +86,31 @@ def run_command(command: Sequence[str]) -> str:
     return completed.stdout
 
 
-def _value(raw: str) -> str | float | None:
+def _cell(raw: str, kind: str, field: str) -> str | float | None:
     text = raw.strip()
-    if text in ("[N/A]", "N/A", "[Not Supported]", ""):
+    if text in NOT_AVAILABLE:
         return None
+    if kind == "text":
+        return text  # identity fields (driver, VBIOS) stay verbatim: "550.120" must not lose a 0
     try:
         return float(text)
     except ValueError:
-        return text
+        raise ProbeError(f"{field}: expected a number, got {text!r}") from None
 
 
-def parse_csv(output: str, fields: Sequence[str]) -> list[dict[str, str | float | None]]:
-    """Parse `nvidia-smi --format=csv,noheader,nounits`; one dict per line (GPU or process)."""
-    rows: list[dict[str, str | float | None]] = []
-    for line in output.splitlines():
-        if not line.strip():
-            continue
+def parse_csv(output: str, columns: Sequence[Column]) -> list[Row]:
+    """Parse `nvidia-smi --format=csv,nounits`: verify the header, then one row per line."""
+    lines = [line for line in output.splitlines() if line.strip()]
+    expected = [header for _, header, _ in columns]
+    if not lines or [c.strip() for c in lines[0].split(",")] != expected:
+        got = lines[0] if lines else ""
+        raise ProbeError(f"unexpected header {got!r}; expected {', '.join(expected)!r}")
+    rows: list[Row] = []
+    for line in lines[1:]:
         cells = line.split(",")
-        if len(cells) != len(fields):
-            raise ProbeError(f"expected {len(fields)} fields, got {len(cells)}: {line!r}")
-        rows.append({f: _value(c) for f, c in zip(fields, cells, strict=True)})
+        if len(cells) != len(columns):
+            raise ProbeError(f"expected {len(columns)} fields, got {len(cells)}: {line!r}")
+        rows.append({f: _cell(c, kind, f) for (f, _, kind), c in zip(columns, cells, strict=True)})
     return rows
 
 
@@ -117,10 +131,10 @@ def parse_meminfo(text: str) -> dict[str, int]:
     for line in text.splitlines():
         key, _, rest = line.partition(":")
         if key in ("MemTotal", "MemAvailable"):
-            number, unit = rest.split()
-            if unit != "kB":
-                raise ProbeError(f"unexpected unit {unit!r} for {key}")
-            found[key] = int(number) * 1024
+            parts = rest.split()
+            if len(parts) != 2 or parts[1] != "kB" or not parts[0].isdigit():
+                raise ProbeError(f"unparseable /proc/meminfo line {line!r}")
+            found[key] = int(parts[0]) * 1024
     if set(found) != {"MemTotal", "MemAvailable"}:
         raise ProbeError("MemTotal/MemAvailable missing from /proc/meminfo")
     return found
@@ -134,11 +148,17 @@ def parse_cpu_model(cpuinfo: str) -> str:
     raise ProbeError("model name missing from /proc/cpuinfo")
 
 
-def summarize(samples: Sequence[dict[str, str | float | None]]) -> dict[str, Any]:
-    """Median/min/max per numeric field; null when any sample lacks the value."""
+def summarize(samples: Sequence[Row]) -> dict[str, Any]:
+    """Median/min/max per numeric field (null if any sample lacks it); distinct text values."""
     out: dict[str, Any] = {"n": len(samples)}
-    for field in NUMERIC_SAMPLE_FIELDS:
+    for field, _, kind in SAMPLE:
         values = [s[field] for s in samples]
+        if kind == "text":
+            out[field] = {
+                "values": sorted({str(v) for v in values if v is not None}),
+                "missing": sum(v is None for v in values),
+            }
+            continue
         numbers = [v for v in values if isinstance(v, float)]
         if not numbers or len(numbers) != len(values):
             out[field] = None
@@ -148,23 +168,18 @@ def summarize(samples: Sequence[dict[str, str | float | None]]) -> dict[str, Any
             "min": min(numbers),
             "max": max(numbers),
         }
-    for field in ("pstate", "clocks_event_reasons.active"):
-        out[field] = sorted({str(s[field]) for s in samples})
     return out
 
 
-def compare_to_nominal(
-    gpu: dict[str, str | float | None], host_mem_total: int, spec: HardwareSpec
-) -> dict[str, Any]:
-    """Measured / nominal ratios for figures both sides define; usable VRAM is memory.free."""
-    total, free, max_sm = gpu["memory.total"], gpu["memory.free"], gpu["clocks.max.sm"]
-    if not (isinstance(total, float) and isinstance(free, float) and isinstance(max_sm, float)):
-        raise ProbeError("memory.total, memory.free and clocks.max.sm must be numeric")
+def compare_to_nominal(gpu: Row, host_mem_total: int, spec: HardwareSpec) -> dict[str, Any]:
+    """Measured / nominal ratios for like-for-like figures; usable VRAM is memory.free."""
+    total, free = gpu["memory.total"], gpu["memory.free"]
+    if not (isinstance(total, float) and isinstance(free, float)):
+        raise ProbeError("memory.total and memory.free must be numeric")
     return {
         "gpu_memory_total_ratio": total * MIB / spec.gpu_memory.value,
         "gpu_memory_usable_bytes": free * MIB,
         "gpu_memory_usable_ratio": free * MIB / spec.gpu_memory.value,
-        "gpu_max_sm_clock_ratio": max_sm * 1e6 / spec.gpu_boost_clock.value,
         "host_memory_total_ratio": host_mem_total / spec.host_memory.value,
         "nominal": spec.name,
     }
@@ -174,23 +189,22 @@ def _unavailable(reason: object) -> dict[str, str]:
     return {"status": "unavailable", "reason": str(reason)}
 
 
-def _nvidia(run: Runner, query: str, fields: Sequence[str]) -> list[dict[str, str | float | None]]:
-    return parse_csv(
-        run(["nvidia-smi", f"--{query}={','.join(fields)}", "--format=csv,noheader,nounits"]),
-        fields,
-    )
+def _nvidia(run: Runner, query: str, columns: Sequence[Column]) -> list[Row]:
+    fields = ",".join(f for f, _, _ in columns)
+    return parse_csv(run(["nvidia-smi", f"--{query}={fields}", "--format=csv,nounits"]), columns)
 
 
 def probe_gpu(run: Runner, samples: int, interval: float) -> dict[str, Any]:
-    gpus = _nvidia(run, "query-gpu", STATIC_FIELDS)
+    gpus = _nvidia(run, "query-gpu", STATIC)
     if len(gpus) != 1:
         raise ProbeError(f"expected exactly one GPU, found {len(gpus)}")
-    series: list[dict[str, str | float | None]] = []
+    series: list[Row] = []
     for i in range(samples):
         if i:
             time.sleep(interval)
-        series.extend(_nvidia(run, "query-gpu", SAMPLE_FIELDS))
-    apps = _nvidia(run, "query-compute-apps", ("pid", "used_memory"))
+        series.extend(_nvidia(run, "query-gpu", SAMPLE))
+    apps = _nvidia(run, "query-compute-apps", APPS)
+    used = [a["used_memory"] for a in apps]
     return {
         "static": gpus[0],
         "cuda_driver_version": parse_cuda_driver_version(run(["nvidia-smi"])),
@@ -198,7 +212,12 @@ def probe_gpu(run: Runner, samples: int, interval: float) -> dict[str, Any]:
         "telemetry_interval_s": interval,
         "compute_processes": {
             "count": len(apps),
-            "used_memory_mib": sum(float(a["used_memory"] or 0) for a in apps),
+            # null, not 0, when any process reports [N/A]: no partial sum passed off as a total
+            "used_memory_mib": (
+                sum(u for u in used if isinstance(u, float))
+                if all(isinstance(u, float) for u in used)
+                else None
+            ),
         },
     }
 
@@ -222,10 +241,11 @@ def probe_host(read: Callable[[str], str]) -> dict[str, Any]:
         host["os"] = platform.freedesktop_os_release().get("PRETTY_NAME")
     except OSError as exc:
         host["os"] = _unavailable(exc)
-    rapl = Path("/sys/class/powercap/intel-rapl:0/energy_uj")
-    host["cpu_energy_counter"] = (
-        "readable" if os.access(rapl, os.R_OK) else _unavailable(f"{rapl} not readable")
-    )
+    try:
+        int(read(RAPL))
+        host["cpu_energy_counter"] = "readable"
+    except (OSError, ValueError) as exc:
+        host["cpu_energy_counter"] = _unavailable(exc)
     return host
 
 
@@ -260,10 +280,15 @@ def collect(
         record["host"] = host
     if gpu is not None:
         record["gpu"] = gpu
-    if host is not None and gpu is not None:
-        record["vs_nominal"] = compare_to_nominal(
-            gpu["static"], host["memory_total_bytes"], OLARES_ONE_NOMINAL
-        )
+    if host is None or gpu is None:
+        record["vs_nominal"] = _unavailable("host or gpu section unavailable")
+    else:
+        try:
+            record["vs_nominal"] = compare_to_nominal(
+                gpu["static"], host["memory_total_bytes"], OLARES_ONE_NOMINAL
+            )
+        except ProbeError as exc:
+            record["vs_nominal"] = _unavailable(exc)
     return record
 
 

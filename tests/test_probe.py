@@ -13,14 +13,23 @@ import pytest
 from bangparticle import probe
 from bangparticle.hardware import OLARES_ONE_NOMINAL
 
-# Captured on Olares One, 2026-12-04 (driver 595.84), via the exact queries probe issues.
-STATIC = (
+# Captured on Olares One, 2026-12-04 (driver 595.84), with the exact queries probe issues:
+#   nvidia-smi --query-gpu=<STATIC fields> --format=csv,nounits   (likewise SAMPLE, APPS).
+STATIC_OUT = (
+    "name, uuid, pci.bus_id, driver_version, vbios_version, memory.total [MiB], "
+    "memory.used [MiB], memory.free [MiB], power.default_limit [W], power.max_limit [W], "
+    "clocks.max.sm [MHz], clocks.max.memory [MHz], compute_mode, persistence_mode\n"
     "NVIDIA GeForce RTX 5090 Laptop GPU, GPU-f455fc33-16d2-bcf5-53f6-f28db8ab4110, "
     "00000000:02:00.0, 595.84, 98.03.95.00.12, 24463, 23444, 540, 95.00, 175.00, 3090, 14001, "
     "Default, Disabled\n"
 )
-SAMPLE = "41, 8.22, 180, 405, 0, 23444, P8, 0x0000000000000000\n"
-APPS = "36034, 308\n13973, 288\n64679, 330\n"
+SAMPLE_HEADER = (
+    "temperature.gpu, power.draw [W], clocks.current.sm [MHz], clocks.current.memory [MHz], "
+    "utilization.gpu [%], memory.used [MiB], pstate, clocks_event_reasons.active\n"
+)
+SAMPLE_OUT = SAMPLE_HEADER + "42, 8.34, 180, 405, 0, 23444, P8, 0x0000000000000000\n"
+APPS_HEADER = "pid, used_gpu_memory [MiB]\n"
+APPS_OUT = APPS_HEADER + "36034, 308\n13973, 288\n64679, 330\n"
 BANNER = (
     "+-----------------------------------------------------------------------------------------+\n"
     "| NVIDIA-SMI 595.84                 Driver Version: 595.84         CUDA Version: 13.2     |\n"
@@ -31,20 +40,34 @@ FILES = {
     "/proc/meminfo": MEMINFO,
     "/proc/cpuinfo": CPUINFO,
     "/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq": "5400000\n",
+    probe.RAPL: "123456789\n",
 }
 
 
-def fake_run(command: Sequence[str]) -> str:
-    if list(command) == ["nvidia-smi"]:
-        return BANNER
-    query = command[1]
-    if query.startswith("--query-compute-apps="):
-        return APPS
-    if query == "--query-gpu=" + ",".join(probe.STATIC_FIELDS):
-        return STATIC
-    if query == "--query-gpu=" + ",".join(probe.SAMPLE_FIELDS):
-        return SAMPLE
-    raise AssertionError(f"unexpected command {command}")
+def fields(columns: Sequence[probe.Column]) -> str:
+    return ",".join(f for f, _, _ in columns)
+
+
+def make_run(
+    static: str = STATIC_OUT, sample: str = SAMPLE_OUT, apps: str = APPS_OUT
+) -> probe.Runner:
+    def run(command: Sequence[str]) -> str:
+        if list(command) == ["nvidia-smi"]:
+            return BANNER
+        assert command[2] == "--format=csv,nounits"
+        outputs = {
+            "--query-gpu=" + fields(probe.STATIC): static,
+            "--query-gpu=" + fields(probe.SAMPLE): sample,
+            "--query-compute-apps=" + fields(probe.APPS): apps,
+        }
+        if command[1] not in outputs:
+            raise AssertionError(f"unexpected command {command}")
+        return outputs[command[1]]
+
+    return run
+
+
+fake_run = make_run()
 
 
 def no_gpu(command: Sequence[str]) -> str:
@@ -52,20 +75,32 @@ def no_gpu(command: Sequence[str]) -> str:
 
 
 def test_parse_static_csv_from_real_output() -> None:
-    (gpu,) = probe.parse_csv(STATIC, probe.STATIC_FIELDS)
+    (gpu,) = probe.parse_csv(STATIC_OUT, probe.STATIC)
     assert gpu["name"] == "NVIDIA GeForce RTX 5090 Laptop GPU"
-    assert gpu["driver_version"] == 595.84  # numeric-looking text becomes float; kept exact
+    assert gpu["driver_version"] == "595.84" and gpu["vbios_version"] == "98.03.95.00.12"
     assert gpu["memory.total"] == 24463.0 and gpu["memory.free"] == 540.0
     assert gpu["power.max_limit"] == 175.0 and gpu["clocks.max.sm"] == 3090.0
     assert gpu["persistence_mode"] == "Disabled"
 
 
-def test_parse_csv_maps_not_available_to_none_and_rejects_bad_width() -> None:
-    (row,) = probe.parse_csv("[N/A], 3, [Not Supported]\n", ("a", "b", "c"))
-    assert row == {"a": None, "b": 3.0, "c": None}
-    with pytest.raises(probe.ProbeError, match="expected 3 fields"):
-        probe.parse_csv("1, 2\n", ("a", "b", "c"))
-    assert probe.parse_csv("\n", ("a",)) == []
+def test_identity_fields_stay_verbatim() -> None:
+    out = STATIC_OUT.replace("595.84", "550.120")
+    (gpu,) = probe.parse_csv(out, probe.STATIC)
+    assert gpu["driver_version"] == "550.120"
+
+
+def test_parse_csv_checks_header_units_values_and_width() -> None:
+    cols: tuple[probe.Column, ...] = (("a", "a [W]", "number"), ("b", "b", "text"))
+    assert probe.parse_csv("a [W], b\n[N/A], [Not Supported]\n", cols) == [{"a": None, "b": None}]
+    with pytest.raises(probe.ProbeError, match="header"):
+        probe.parse_csv("a [mW], b\n1, x\n", cols)  # unit changed: refuse, do not rescale
+    with pytest.raises(probe.ProbeError, match="header"):
+        probe.parse_csv("", cols)
+    with pytest.raises(probe.ProbeError, match="expected a number"):
+        probe.parse_csv("a [W], b\nfast, x\n", cols)
+    with pytest.raises(probe.ProbeError, match="expected 2 fields"):
+        probe.parse_csv("a [W], b\n1\n", cols)
+    assert probe.parse_csv("a [W], b\n", cols) == []
 
 
 def test_cuda_version_meminfo_and_cpu_model() -> None:
@@ -76,32 +111,34 @@ def test_cuda_version_meminfo_and_cpu_model() -> None:
     assert mem == {"MemTotal": 98226312 * 1024, "MemAvailable": 56676732 * 1024}
     with pytest.raises(probe.ProbeError, match="missing"):
         probe.parse_meminfo("MemTotal: 1 kB\n")
-    with pytest.raises(probe.ProbeError, match="unit"):
-        probe.parse_meminfo("MemTotal: 1 MB\nMemAvailable: 1 kB\n")
+    for bad in ("MemTotal: 1 MB", "MemTotal: 5", "MemTotal: x kB"):
+        with pytest.raises(probe.ProbeError, match="unparseable"):
+            probe.parse_meminfo(bad + "\nMemAvailable: 1 kB\n")
     assert probe.parse_cpu_model(CPUINFO) == "Intel(R) Core(TM) Ultra 9 275HX"
     with pytest.raises(probe.ProbeError):
         probe.parse_cpu_model("processor: 0\n")
 
 
 def test_summarize_reports_median_range_and_refuses_partial_series() -> None:
-    rows = [probe.parse_csv(SAMPLE, probe.SAMPLE_FIELDS)[0] for _ in range(3)]
+    rows = [probe.parse_csv(SAMPLE_OUT, probe.SAMPLE)[0] for _ in range(3)]
+    rows[0] = {**rows[0], "temperature.gpu": 41.0}
     rows[1] = {**rows[1], "temperature.gpu": 50.0, "power.draw": 30.0}
-    rows[2] = {**rows[2], "temperature.gpu": 45.0, "power.draw": None, "pstate": "P0"}
+    rows[2] = {**rows[2], "temperature.gpu": 45.0, "power.draw": None, "pstate": None}
     s = probe.summarize(rows)
     assert s["n"] == 3
     assert s["temperature.gpu"] == {"median": 45.0, "min": 41.0, "max": 50.0}
     assert s["power.draw"] is None  # one sample missing: no statistic from a partial series
-    assert s["pstate"] == ["P0", "P8"]
+    assert s["pstate"] == {"values": ["P8"], "missing": 1}  # never the string "None"
 
 
 def test_compare_to_nominal_by_hand() -> None:
-    (gpu,) = probe.parse_csv(STATIC, probe.STATIC_FIELDS)
+    (gpu,) = probe.parse_csv(STATIC_OUT, probe.STATIC)
     c = probe.compare_to_nominal(gpu, 98226312 * 1024, OLARES_ONE_NOMINAL)
     assert math.isclose(c["gpu_memory_total_ratio"], 24463 / 24576)
     assert c["gpu_memory_usable_bytes"] == 540 * 2**20
     assert math.isclose(c["gpu_memory_usable_ratio"], 540 / 24576)
-    assert math.isclose(c["gpu_max_sm_clock_ratio"], 3090 / 2160)
     assert math.isclose(c["host_memory_total_ratio"], 98226312 / (96 * 2**20))
+    assert "gpu_max_sm_clock_ratio" not in c  # max clock and boost clock are not like-for-like
     with pytest.raises(probe.ProbeError):
         probe.compare_to_nominal({**gpu, "memory.free": None}, 1, OLARES_ONE_NOMINAL)
 
@@ -118,6 +155,7 @@ def test_collect_full_record_with_fakes() -> None:
     assert host["cpu_model"] == "Intel(R) Core(TM) Ultra 9 275HX"
     assert host["memory_total_bytes"] == 98226312 * 1024
     assert host["cpu_max_hz"] == 5.4e9
+    assert host["cpu_energy_counter"] == "readable"
     assert record["vs_nominal"]["gpu_memory_usable_bytes"] == 540 * 2**20
     json.dumps(record)  # serialisable as evidence
 
@@ -128,18 +166,39 @@ def test_missing_gpu_and_unreadable_files_are_recorded_not_guessed() -> None:
         "status": "unavailable",
         "reason": "nvidia-smi: No such file or directory",
     }
-    assert "vs_nominal" not in record
+    assert record["vs_nominal"]["status"] == "unavailable"
 
     def missing(path: str) -> str:
         raise FileNotFoundError(path)
 
     record = probe.collect(1, 0.0, run=fake_run, read=missing)
     assert record["host"]["status"] == "unavailable"
-    assert "vs_nominal" not in record and "telemetry" in record["gpu"]
+    assert record["vs_nominal"]["status"] == "unavailable" and "telemetry" in record["gpu"]
+
+
+def test_not_available_memory_keeps_record_and_marks_comparison_unavailable() -> None:
+    static = STATIC_OUT.replace(", 24463, 23444, 540,", ", [N/A], 23444, 540,")
+    record = probe.collect(1, 0.0, run=make_run(static=static), read=FILES.__getitem__)
+    assert record["gpu"]["static"]["memory.total"] is None
+    assert record["vs_nominal"] == {
+        "status": "unavailable",
+        "reason": "memory.total and memory.free must be numeric",
+    }
+
+
+def test_process_memory_not_available_is_null_not_zero() -> None:
+    record = probe.collect(
+        1, 0.0, run=make_run(apps=APPS_HEADER + "1, 10\n2, [N/A]\n"), read=FILES.__getitem__
+    )
+    assert record["gpu"]["compute_processes"] == {"count": 2, "used_memory_mib": None}
+    record = probe.collect(
+        1, 0.0, run=make_run(apps=APPS_HEADER + "1, lots\n"), read=FILES.__getitem__
+    )
+    assert "expected a number" in record["gpu"]["reason"]
 
 
 def test_optional_host_fields_degrade_explicitly() -> None:
-    files = {k: v for k, v in FILES.items() if "cpufreq" not in k}
+    files = {k: v for k, v in FILES.items() if "cpufreq" not in k and k != probe.RAPL}
 
     def read(path: str) -> str:
         if path not in files:
@@ -148,13 +207,12 @@ def test_optional_host_fields_degrade_explicitly() -> None:
 
     host = probe.probe_host(read)
     assert host["cpu_max_hz"]["status"] == "unavailable"
+    assert host["cpu_energy_counter"]["status"] == "unavailable"
 
 
 def test_more_than_one_gpu_is_rejected() -> None:
-    def two_gpus(command: Sequence[str]) -> str:
-        return STATIC * 2 if "--query-gpu=name" in command[1] else fake_run(command)
-
-    record = probe.collect(1, 0.0, run=two_gpus, read=FILES.__getitem__)
+    second = STATIC_OUT.splitlines()[1] + "\n"
+    record = probe.collect(1, 0.0, run=make_run(static=STATIC_OUT + second), read=FILES.__getitem__)
     assert "exactly one GPU" in record["gpu"]["reason"]
 
 
