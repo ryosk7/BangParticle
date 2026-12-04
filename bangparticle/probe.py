@@ -78,10 +78,12 @@ class ProbeError(RuntimeError):
 def run_command(command: Sequence[str]) -> str:
     try:
         completed = subprocess.run(
-            list(command), capture_output=True, text=True, timeout=30, check=False
+            list(command), capture_output=True, encoding="utf-8", timeout=30, check=False
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise ProbeError(f"{command[0]}: {exc}") from exc
+    except UnicodeDecodeError as exc:  # undecodable output fails explicitly, never "replaced"
+        raise ProbeError(f"{command[0]}: undecodable output: {exc}") from exc
     if completed.returncode != 0:
         raise ProbeError(f"{command[0]} exited {completed.returncode}: {completed.stderr.strip()}")
     return completed.stdout
@@ -120,9 +122,9 @@ def parse_cuda_driver_version(banner: str) -> str:
     marker = "CUDA Version:"
     for line in banner.splitlines():
         if marker in line:
-            version = line.split(marker, 1)[1].split()[0]
-            if version.replace(".", "").isdigit():
-                return version
+            words = line.split(marker, 1)[1].split()  # empty when the banner ends at the marker
+            if words and words[0].replace(".", "").isdigit():
+                return words[0]
     raise ProbeError("CUDA Version not found in nvidia-smi banner")
 
 
