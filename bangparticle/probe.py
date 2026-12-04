@@ -25,9 +25,9 @@ from pathlib import Path
 from typing import Any
 
 from bangparticle.hardware import OLARES_ONE_NOMINAL, HardwareSpec
-from tools.verify import environment
+from bangparticle.provenance import provenance
 
-SCHEMA = 1
+SCHEMA = 2  # 2: environment is bangparticle.provenance (no dev-tool versions)
 MIB = 2**20
 
 # (query field, exact csv header nvidia-smi prints for it, kind). The header carries the unit, so
@@ -269,7 +269,7 @@ def collect(
         "schema": SCHEMA,
         "measured_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "hostname": platform.node(),
-        "environment": environment(),
+        "environment": provenance(),
         "toolchain": {t: shutil.which(t) or _unavailable("not on PATH") for t in TOOLCHAIN},
     }
     host: dict[str, Any] | None = None
