@@ -109,6 +109,9 @@ def test_cuda_version_meminfo_and_cpu_model() -> None:
     assert probe.parse_cuda_driver_version(BANNER) == "13.2"
     with pytest.raises(probe.ProbeError):
         probe.parse_cuda_driver_version("| CUDA Version: N/A |")
+    for truncated in ("| CUDA Version:", "CUDA Version:   \n"):
+        with pytest.raises(probe.ProbeError, match="CUDA Version not found"):
+            probe.parse_cuda_driver_version(truncated)
     mem = probe.parse_meminfo(MEMINFO)
     assert mem == {"MemTotal": 98226312 * 1024, "MemAvailable": 56676732 * 1024}
     with pytest.raises(probe.ProbeError, match="missing"):
@@ -257,6 +260,12 @@ def test_run_command_raises_on_failure() -> None:
     with pytest.raises(probe.ProbeError):
         probe.run_command(["/nonexistent/definitely-not-a-binary"])
     assert probe.run_command([sys.executable, "-c", "print('ok')"]) == "ok\n"
+
+
+def test_undecodable_command_output_is_a_probe_error() -> None:
+    script = "import sys; sys.stdout.buffer.write(bytes([0xff, 0xfe]))"
+    with pytest.raises(probe.ProbeError, match="undecodable"):
+        probe.run_command([sys.executable, "-c", script])
 
 
 def test_main_require_gpu_exit_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
